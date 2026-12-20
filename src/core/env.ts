@@ -4,9 +4,42 @@ import { findUnparsedConfigs } from './diagnostics'
 import { formatCommand } from './process'
 import { interactiveShell, openTerminal, shellAssignments, type TerminalHandle } from './terminal'
 import type { EnvView, WorkspaceInfo } from './types'
-import { displayPath } from './workspace'
+import { displayPath, expandPath, readText } from './workspace'
 
 type EnvJsonEntry = { value?: string; source?: string; tool?: string }
+
+export function findEnvVarLine(text: string, name: string): number | undefined {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const pattern = new RegExp(`(^|[\\s,{])["']?${escaped}["']?\\s*=`)
+  const lines = text.split(/\r?\n/)
+  for (let index = 0; index < lines.length; index += 1) {
+    if (pattern.test(lines[index] ?? '')) return index + 1
+  }
+  return undefined
+}
+
+async function attachEnvLines(envs: EnvView[]): Promise<void> {
+  const bySource = new Map<string, EnvView[]>()
+  for (const env of envs) {
+    if (!env.source) continue
+    const list = bySource.get(env.source) ?? []
+    list.push(env)
+    bySource.set(env.source, list)
+  }
+  await Promise.all(
+    [...bySource].map(async ([source, list]) => {
+      try {
+        const text = await readText(expandPath(source))
+        for (const env of list) {
+          const line = findEnvVarLine(text, env.name)
+          if (line) env.line = line
+        }
+      } catch {
+        // the source may be generated or unreadable; opening the file still works
+      }
+    })
+  )
+}
 
 function asEnvList(raw: Record<string, EnvJsonEntry | string>, root: string, projectRoot?: string): EnvView[] {
   return Object.entries(raw ?? {}).map(([name, entry]) => {
@@ -113,6 +146,7 @@ export class EnvService {
       }
     }
     const pathValue = envs.find((env) => env.name.toLowerCase() === 'path')?.value
+    await attachEnvLines([...envs, ...projects.flatMap((project) => project.envs)])
     return { envs, pathValue, unparsed, projects: projects.length ? projects : undefined }
   }
 

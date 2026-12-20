@@ -7,7 +7,7 @@ import type { PluginRequestInput, PluginRequestOutput, PluginRequests } from 'or
 import { BootstrapService } from './core/bootstrap'
 import { DaemonsService, groupDaemons, isDaemonActive, isDaemonFailed, newlyFailedDaemons, summarizeDaemons } from './core/daemons'
 import { configFileCandidates, explainConfigProblems, findMisercFiles, findUnparsedConfigs } from './core/diagnostics'
-import { EnvService } from './core/env'
+import { EnvService, findEnvVarLine } from './core/env'
 import { configureExtensions } from './core/extensions'
 import { formatCommand, isWindows, stopMiseMcpServers } from './core/process'
 import { ProjectsService } from './core/projects'
@@ -143,12 +143,17 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return { ...handle, message: `Running: ${handle.command}` }
   }
 
-  async function openPath(workspace: WorkspaceInfo, filePath: string): Promise<{ opened: boolean; message: string }> {
+  async function openPath(workspace: WorkspaceInfo, filePath: string, line?: number): Promise<{ opened: boolean; message: string }> {
     if (!runtime.orca.host.has('editor.open')) return { opened: false, message: 'This Orca version cannot open editor tabs from a plugin' }
-    const absolute = path.isAbsolute(filePath) ? filePath : path.resolve(workspace.path, filePath)
+    const expanded = expandPath(filePath)
+    const absolute = path.isAbsolute(expanded) ? expanded : path.resolve(workspace.path, expanded)
+    const relative = path.relative(path.resolve(workspace.path), absolute)
+    if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
+      return { opened: false, message: `File is outside the workspace: ${absolute}` }
+    }
     try {
-      await runtime.orca.host.call('editor.open', { workspaceId: workspace.id, path: absolute })
-      return { opened: true, message: `Opened ${displayPath(absolute, workspace.path)}` }
+      await runtime.orca.host.call('editor.open', { workspaceId: workspace.id, path: relative })
+      return { opened: true, message: `Opened ${displayPath(absolute, workspace.path)}${line ? `:${line}` : ''}` }
     } catch (error) {
       return { opened: false, message: errorMessage(error) }
     }
@@ -471,10 +476,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
   })
 
-  register('mise.open', async ({ workspaceId, path: filePath }) => {
+  register('mise.open', async ({ workspaceId, path: filePath, line }) => {
     const { workspace } = await workspaceAndRoot(workspaceId)
     if (!workspace) throw new Error('No workspace is focused')
-    return openPath(workspace, filePath)
+    return openPath(workspace, filePath, line)
   })
 
   register('mise.refresh', async () => {
@@ -619,6 +624,44 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   // --- environment -----------------------------------------------------------
 
   register('mise.env.list', async ({ workspaceId, includeMonorepo }) => envs.list(workspaceId, includeMonorepo))
+
+  register('mise.env.definition', async ({ workspaceId, name, source }) => {
+    const { workspace, root } = await workspaceAndRoot(workspaceId)
+    if (!workspace) throw new Error('No workspace is focused')
+    let target = source ? expandPath(source, root) : undefined
+    let line: number | undefined
+    if (target) {
+      try {
+        line = findEnvVarLine(await readText(target), name)
+      } catch {
+        // the file may be gone; still try opening it below
+      }
+    } else {
+      const list = await envs.list(workspaceId, true, { includeUnparsed: false })
+      const entry = list.envs.find((env) => env.name === name && env.source)
+      if (entry?.source) {
+        target = entry.source
+        line = entry.line
+      } else {
+        const files = await configFileCandidates(runtime, workspace).catch(() => [] as string[])
+        for (const file of files) {
+          if (!/\.toml$/i.test(file)) continue
+          try {
+            const found = findEnvVarLine(await readText(file), name)
+            if (found) {
+              target = file
+              line = found
+              break
+            }
+          } catch {
+            // try the next config
+          }
+        }
+      }
+    }
+    if (!target) return { opened: false, message: `No definition found for ${name}` }
+    return openPath(workspace, target, line)
+  })
 
   register('mise.env.set', async (input) => {
     const { workspace } = await workspaceAndRoot(input.workspaceId)
@@ -1289,7 +1332,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     if (!entry?.source) return `No definition found for ${name}`
     const workspace = await runtime.resolveWorkspace(stringArg(args, 'workspaceId') || undefined)
     if (!workspace) throw new Error('No workspace is focused')
-    return (await openPath(workspace, entry.source)).message
+    return (await openPath(workspace, entry.source, entry.line)).message
   })
   command('mise.openFile', async (args) => {
     const filePath = stringArg(args, 'path')

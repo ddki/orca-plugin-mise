@@ -4,6 +4,7 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import { parseToml, isTomlTable, tomlKey, type TomlTable, type TomlValue } from './toml'
 import {
   RuntimeState,
+  cleanErrorOutput,
   MIN_MISE_VERSION_FOR_AFFECTED_TASKS,
   MIN_MISE_VERSION_FOR_TASK_CACHE,
   MIN_MISE_VERSION_FOR_TASKS_VALIDATE,
@@ -450,11 +451,60 @@ export function resolveTaskReferences(pattern: string, tasks: MiseTask[], config
   return [...new Set(candidates.map((task) => task.name))]
 }
 
-export function getAffectedTaskChoices(selection: MiseAffectedSelection): AffectedTaskChoice[] {
-  const rootsById = new Map(selection.projects.map((project) => [project.id, project.root]))
+export function normalizeAffectedSelection(raw: unknown): MiseAffectedSelection {
+  const value = (raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : {}) as Record<string, unknown>
+  const projectsRaw = Array.isArray(value.projects) ? value.projects : []
+  const tasksRaw = Array.isArray(value.tasks) ? value.tasks : []
+  const projects: MiseAffectedSelection['projects'] = []
+  for (const entry of projectsRaw) {
+    if (typeof entry === 'string') {
+      projects.push({ id: entry, root: '', reasons: [] })
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    const item = entry as Record<string, unknown>
+    const reasons = Array.isArray(item.reasons)
+      ? item.reasons.flatMap((reason) => {
+          if (!reason || typeof reason !== 'object') return []
+          const known = reason as Record<string, unknown>
+          return [{ type: typeof known.type === 'string' ? known.type : '', path: typeof known.path === 'string' ? known.path : undefined }]
+        })
+      : []
+    projects.push({
+      id: typeof item.id === 'string' ? item.id : String(item.id ?? ''),
+      root: typeof item.root === 'string' ? item.root : '',
+      reasons,
+    })
+  }
+  const tasks: MiseAffectedSelection['tasks'] = []
+  for (const entry of tasksRaw) {
+    if (typeof entry === 'string') {
+      tasks.push({ name: entry, projects: [] })
+      continue
+    }
+    if (!entry || typeof entry !== 'object') continue
+    const item = entry as Record<string, unknown>
+    tasks.push({
+      name: typeof item.name === 'string' ? item.name : String(item.name ?? ''),
+      projects: Array.isArray(item.projects) ? item.projects.map((project) => String(project)) : [],
+    })
+  }
+  return {
+    base: typeof value.base === 'string' ? value.base : '',
+    head: typeof value.head === 'string' ? value.head : '',
+    projects,
+    tasks,
+  }
+}
+
+export function getAffectedTaskChoices(selection: MiseAffectedSelection | null | undefined): AffectedTaskChoice[] {
+  const projectList = Array.isArray(selection?.projects) ? selection.projects : []
+  const taskList = Array.isArray(selection?.tasks) ? selection.tasks : []
+  const rootsById = new Map(projectList.map((project) => [project.id, project.root]))
   const rootsByName = new Map<string, Set<string>>()
-  for (const task of selection.tasks) {
-    let name = task.name
+  for (const task of taskList) {
+    let name = typeof task?.name === 'string' ? task.name : ''
+    if (!name) continue
     if (name.startsWith('//')) name = getLocalTaskName(name)
     else {
       const hash = name.indexOf('#')
@@ -462,7 +512,11 @@ export function getAffectedTaskChoices(selection: MiseAffectedSelection): Affect
     }
     if (!name) continue
     const roots = rootsByName.get(name) ?? new Set<string>()
-    for (const projectId of task.projects) roots.add(rootsById.get(projectId) ?? projectId)
+    const taskProjects = Array.isArray(task.projects) ? task.projects : []
+    for (const projectId of taskProjects) {
+      if (!projectId) continue
+      roots.add(rootsById.get(projectId) ?? projectId)
+    }
     rootsByName.set(name, roots)
   }
   return [...rootsByName]
@@ -694,10 +748,15 @@ export class TasksService {
     }
     try {
       const effectiveBase = base ?? this.runtime.settings.string('affectedBase')
-      const selection = await this.runtime.execMiseJson<MiseAffectedSelection>(workspace, ['run', ...buildAffectedRunFlags(effectiveBase), '--affected-json', '*'], { cache: false })
+      const raw = await this.runtime.execMiseJson<unknown>(workspace, ['run', ...buildAffectedRunFlags(effectiveBase), '--affected-json', '*'], { cache: false })
+      const selection = normalizeAffectedSelection(raw)
       return { selection, choices: getAffectedTaskChoices(selection), supported: true }
     } catch (error) {
-      return { choices: [], supported: true, error: error instanceof Error ? error.message : String(error) }
+      return {
+        choices: [],
+        supported: true,
+        error: error instanceof Error ? cleanErrorOutput(error.message) : String(error),
+      }
     }
   }
 

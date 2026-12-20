@@ -186,3 +186,123 @@ test('loads slow overview counts after the fast dashboard paints', async () => {
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+const taskSummary = {
+  name: 'build',
+  source: '/repo/mise.toml',
+  description: 'Build the project',
+  run: ['echo build'],
+  depends: ['lint'],
+}
+
+const taskInfo = {
+  info: {
+    name: 'build',
+    description: 'Build the project',
+    source: '/repo/mise.toml',
+    run: 'echo build',
+    usageSpec: {
+      name: 'build',
+      bin: 'build',
+      flags: [],
+      args: [{ name: 'target', required: true, help: 'Target to build' }],
+    },
+  },
+  cache: null,
+  template: null,
+}
+
+test('task list opens a focused detail view with actions, arguments and script', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tasks.list': {
+        tasks: [taskSummary],
+        monorepo: false,
+        supported: true,
+        templates: [],
+        validation: { tasks_validated: 1, errors: 0, warnings: 0, issues: [] },
+      },
+      'mise.tasks.info': taskInfo,
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
+  await view.settled()
+  const listTree = JSON.stringify(view.tree())
+  assert.ok(listTree.includes('build'))
+  assert.ok(listTree.includes('Build the project'))
+  await view.press({ text: 'Details' })
+  await view.settled()
+  const detailTree = JSON.stringify(view.tree())
+  assert.ok(detailTree.includes('Back to tasks'))
+  assert.ok(detailTree.includes('Arguments and flags'))
+  assert.ok(detailTree.includes('Target to build'))
+  assert.ok(detailTree.includes('Run script'))
+  assert.ok(detailTree.includes('echo build'))
+  assert.ok(detailTree.includes('Task details'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('affected tasks tolerate a selection without projects or tasks arrays', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tasks.list': {
+        tasks: [taskSummary],
+        monorepo: false,
+        supported: true,
+        templates: [],
+        validation: { tasks_validated: 1, errors: 0, warnings: 0, issues: [] },
+      },
+      'mise.tasks.affected': {
+        supported: true,
+        selection: { base: 'HEAD~1', head: 'HEAD' } as never,
+        choices: [],
+      },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
+  await view.settled()
+  await view.press({ text: 'Affected tasks' })
+  await view.settled()
+  const tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('No affected projects match the current git changes.'))
+  assert.ok(!tree.includes('Cannot read properties'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('env values reveal on click and source opens the defining file', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.env.list': {
+        envs: [
+          { name: 'FOO', value: 'bar-baz', source: '/repo/mise.toml', line: 4, tool: 'mise' },
+        ],
+        pathValue: '/bin',
+        unparsed: [],
+      },
+      'mise.open': { opened: true, message: 'Opened mise.toml:4' },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'env' } } })
+  await view.settled()
+  const hiddenTree = JSON.stringify(view.tree())
+  assert.ok(hiddenTree.includes('FOO'))
+  assert.ok(hiddenTree.includes('••••••••'))
+  assert.ok(!hiddenTree.includes('bar-baz'))
+  await view.press({ text: '••••••••' })
+  await view.settled()
+  assert.ok(JSON.stringify(view.tree()).includes('bar-baz'))
+  await view.press({ text: /mise\.toml:4/ })
+  await view.settled()
+  const opened = host.callsOf('plugin.request').filter((call) => JSON.stringify(call).includes('mise.open'))
+  assert.ok(opened.length >= 1)
+  const payload = JSON.stringify(opened[opened.length - 1])
+  assert.ok(payload.includes('/repo/mise.toml'))
+  assert.ok(payload.includes('"line":4'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

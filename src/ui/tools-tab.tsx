@@ -23,7 +23,7 @@ import { plural, tr } from './i18n'
 import {
   action,
   currentWorkspaceId,
-  loadDashboard,
+  loadDashboardAndCounts,
   loadLockfile,
   loadTools,
   lockfileBump,
@@ -156,7 +156,7 @@ async function addTool(): Promise<void> {
     set(toolFormOpen, false)
     set(remoteVersions, [])
     await loadTools()
-    await loadDashboard()
+    await loadDashboardAndCounts()
   })
 }
 
@@ -172,7 +172,7 @@ async function runToolAction(actionName: Parameters<typeof request<'mise.tools.a
     })
     setNotice(result.message, 'success')
     await loadTools()
-    await loadDashboard()
+    await loadDashboardAndCounts()
   })
 }
 
@@ -181,7 +181,7 @@ async function checkOutdated(bump: boolean): Promise<void> {
   try {
     const result = await request('mise.tools.outdated', { workspaceId: currentWorkspaceId(), bump }, { timeoutMs: 120_000 })
     set(outdatedTools, result.tools)
-    set(outdatedLoaded, false)
+    set(outdatedLoaded, true)
   } catch {
     // notice set
   } finally {
@@ -438,17 +438,17 @@ function ToolDetail() {
   const info = detail?.info
   return (
     <Stack gap="sm">
-      <Row justify="between" align="center" gap="sm">
-        <Row gap="xs" align="center">
+      <Row justify="between" align="center" gap="sm" wrap>
+        <Row gap="xs" align="center" wrap>
           <Text weight="semibold">{tool.name}</Text>
           <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
           {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
         </Row>
-        <Button size="xs" variant="ghost" icon="close" onPress={() => {
+        <Button size="xs" variant="ghost" icon="next" onPress={() => {
           set(toolSelected, null)
           set(toolInfo, null)
         }}>
-          Close
+          Back to tools
         </Button>
       </Row>
       {read(toolInfoLoading) ? <LoadingLine label="Reading tool info…" /> : null}
@@ -457,25 +457,6 @@ function ToolDetail() {
           <Text size="sm">{detail.error}</Text>
         </Callout>
       ) : null}
-      <KeyValue
-        items={[
-          { label: 'Version', value: tool.version, code: true },
-          { label: 'Requested', value: tool.requested_version, code: true },
-          { label: 'Installed', value: tool.installed ? 'yes' : 'no', tone: tool.installed ? 'success' : 'warning' },
-          { label: 'Active', value: tool.active ? 'yes' : 'no' },
-          { label: 'Install path', value: tool.install_path || '—', code: true },
-          { label: 'Source', value: tool.source?.path ?? '—', code: true },
-          ...(tool.projectLabel ? [{ label: 'Project', value: tool.projectLabel }] : []),
-          ...(info?.backend ? [{ label: 'Backend', value: info.backend, code: true }] : []),
-          ...(info?.description ? [{ label: 'Description', value: info.description }] : []),
-          ...(info?.installed_versions?.length ? [{ label: 'Installed versions', value: info.installed_versions.join(', ') }] : []),
-          ...(info?.requested_versions?.length ? [{ label: 'Requested versions', value: info.requested_versions.join(', ') }] : []),
-          ...(info?.active_versions?.length ? [{ label: 'Active versions', value: info.active_versions.join(', ') }] : []),
-          ...(info?.config_source?.path ? [{ label: 'Config source', value: info.config_source.path, code: true }] : []),
-          ...(info?.tool_options?.lazy ? [{ label: 'Lazy', value: 'installs on first use' }] : []),
-          ...(info?.tool_options?.os?.length ? [{ label: 'OS options', value: info.tool_options.os.join(', ') }] : []),
-        ]}
-      />
       <Row gap="xs" wrap>
         {!tool.installed ? (
           <Button size="sm" icon="download" onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}>
@@ -506,6 +487,25 @@ function ToolDetail() {
           </Button>
         ) : null}
       </Row>
+      <KeyValue
+        items={[
+          { label: 'Version', value: tool.version, code: true },
+          { label: 'Requested', value: tool.requested_version, code: true },
+          { label: 'Installed', value: tool.installed ? 'yes' : 'no', tone: tool.installed ? 'success' : 'warning' },
+          { label: 'Active', value: tool.active ? 'yes' : 'no' },
+          { label: 'Install path', value: tool.install_path || '—', code: true },
+          { label: 'Source', value: tool.source?.path ?? '—', code: true },
+          ...(tool.projectLabel ? [{ label: 'Project', value: tool.projectLabel }] : []),
+          ...(info?.backend ? [{ label: 'Backend', value: info.backend, code: true }] : []),
+          ...(info?.description ? [{ label: 'Description', value: info.description }] : []),
+          ...(info?.installed_versions?.length ? [{ label: 'Installed versions', value: info.installed_versions.join(', ') }] : []),
+          ...(info?.requested_versions?.length ? [{ label: 'Requested versions', value: info.requested_versions.join(', ') }] : []),
+          ...(info?.active_versions?.length ? [{ label: 'Active versions', value: info.active_versions.join(', ') }] : []),
+          ...(info?.config_source?.path ? [{ label: 'Config source', value: info.config_source.path, code: true }] : []),
+          ...(info?.tool_options?.lazy ? [{ label: 'Lazy', value: 'installs on first use' }] : []),
+          ...(info?.tool_options?.os?.length ? [{ label: 'OS options', value: info.tool_options.os.join(', ') }] : []),
+        ]}
+      />
       {detail?.binPaths?.length ? (
         <Stack gap="xs">
           <Text muted size="xs">
@@ -527,6 +527,8 @@ function ToolDetail() {
 }
 
 export default function ToolsTab() {
+  const selectedKey = read(toolSelected)
+  if (selectedKey) return <ToolDetail />
   const all = read(toolsAll)
   const list = filteredTools()
   const rows: TableRow[] = list.map((tool) => ({
@@ -539,12 +541,11 @@ export default function ToolsTab() {
       source: tool.source?.path ? tool.source.type || tool.source.path : '—',
     },
   }))
-  const selectedKey = read(toolSelected)
   return (
     <Stack gap="md">
       <Row gap="xs" align="end" wrap>
         <Input label="Search tools" labelHidden placeholder="Filter by name, version or source" value={read(toolsSearch)} onChange={(value) => set(toolsSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTools(); await loadDashboard() })} disabled={read(toolsLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTools(); await loadDashboardAndCounts() })} disabled={read(toolsLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="add" onPress={() => set(toolFormOpen, !read(toolFormOpen))}>
@@ -600,7 +601,6 @@ export default function ToolsTab() {
           description="Use Add tool to run mise use, or switch on “Show all installed tools” to see globally installed versions."
         />
       ) : null}
-      <ToolDetail />
       <OutdatedSection />
       <LockfileSection />
     </Stack>

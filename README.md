@@ -117,6 +117,23 @@ running/failed daemon counts.
   run their independent commands together. Update detection reads mise's marker and
   instructions files directly rather than spawning `mise doctor`.
 
+### Task, environment and tool details
+
+- **Tasks.** Tasks are shown as cards grouped by project or source. Selecting
+  **Details** opens a focused view with run/watch/cache actions at the top, arguments
+  and flags, the run script, dependency/cache facts and a task switcher/back button.
+  Validation issues link back to the defining source. **Affected tasks** tolerates
+  partial/older mise JSON, lists affected projects with reasons, and offers Retry on
+  errors.
+- **Environment.** Click a masked value to reveal it individually; click the source
+  file button (e.g. `mise.toml:16`) to open the workspace-relative file in Orca's
+  editor, with the matching definition line shown in the UI and open message. Tool
+  variables without a source offer **Find definition**, which searches mise config
+  files. Details show the full value in a code view.
+- **Tools.** Selecting a tool opens a focused detail view with install/upgrade/
+  uninstall/open-config actions at the top and binary paths below; **Back to tools**
+  returns to the list.
+
 ## Commands
 
 All 80 mise-vscode command palette entries are registered under their original names

@@ -22,7 +22,7 @@ import {
   daemonsLoading,
   daemonsState,
   loadDaemons,
-  loadDashboard,
+  loadDashboardAndCounts,
   openExternal,
   request,
   setNotice,
@@ -293,7 +293,7 @@ export default function DaemonsTab() {
   return (
     <Stack gap="md">
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadDaemons(); await loadDashboard() })} disabled={read(daemonsLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadDaemons(); await loadDashboardAndCounts() })} disabled={read(daemonsLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="play" onPress={() => void runAll('start')} disabled={busy !== null || !projectDaemons.length}>

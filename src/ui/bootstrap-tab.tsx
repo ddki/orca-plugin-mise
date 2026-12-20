@@ -23,7 +23,7 @@ import {
   bootstrapShowPending,
   currentWorkspaceId,
   loadBootstrap,
-  loadDashboard,
+  loadDashboardAndCounts,
   request,
   setNotice,
 } from './state'
@@ -67,7 +67,7 @@ async function runBootstrap(actionName: 'run' | 'dryRun' | 'plan'): Promise<void
         // bootstrap changes the machine; refresh after the terminal command has had time to start.
         setTimeout(() => {
           void loadBootstrap()
-          void loadDashboard()
+          void loadDashboardAndCounts()
         }, 1500)
       }
     })
@@ -128,7 +128,7 @@ export default function BootstrapTab() {
   return (
     <Stack gap="md">
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadBootstrap(); await loadDashboard() })} disabled={read(bootstrapLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadBootstrap(); await loadDashboardAndCounts() })} disabled={read(bootstrapLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="file-text" onPress={() => void runBootstrap('plan')} disabled={busy !== null || !data?.planSupported || !data.supported}>

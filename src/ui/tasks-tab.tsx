@@ -1,5 +1,6 @@
 import {
   Badge,
+  Box,
   Button,
   Callout,
   Checkbox,
@@ -21,13 +22,13 @@ import {
   type TableRow,
   type TreeItem,
 } from './i18n-ui'
-import type { TaskSummary, TaskTemplateInfo } from '../core/types'
+import type { TaskInfo, TaskSummary, TaskTemplateInfo } from '../core/types'
 import { EmptyHint, LoadingLine, openFile } from './common'
 import { tr } from './i18n'
 import {
   action,
   currentWorkspaceId,
-  loadDashboard,
+  loadDashboardAndCounts,
   loadTasks,
   request,
   setNotice,
@@ -166,6 +167,46 @@ async function runSelected(mode: 'run' | 'watch' | 'off' | 'force'): Promise<voi
   }
 }
 
+async function runTaskByName(name: string): Promise<void> {
+  set(taskRunning, true)
+  try {
+    await action(async () => {
+      const result = await request('mise.tasks.run', { workspaceId: currentWorkspaceId(), name, args: [], cache: 'default' })
+      setNotice(result.message, 'success')
+    })
+  } finally {
+    set(taskRunning, false)
+  }
+}
+
+function formatDependencies(deps: TaskSummary['depends']): string {
+  if (!deps?.length) return ''
+  return deps
+    .map((dep) => (typeof dep === 'string' ? dep : Array.isArray(dep) ? dep.join(' ') : dep.task))
+    .filter(Boolean)
+    .join(', ')
+}
+
+function taskScript(task: TaskSummary | undefined, info: TaskInfo | null | undefined): string {
+  if (info?.run) return info.run
+  if (!task?.run?.length) return ''
+  return task.run
+    .map((entry) => {
+      if (typeof entry === 'string') return entry
+      if (entry.task) return `${entry.task}${entry.args?.length ? ` ${entry.args.join(' ')}` : ''}`
+      if (entry.tasks?.length) return `mise run ${entry.tasks.join(' ')}${entry.args?.length ? ` ${entry.args.join(' ')}` : ''}`
+      return ''
+    })
+    .filter(Boolean)
+    .join('\n')
+}
+
+function runLanguage(script: string): 'javascript' | 'python' | 'shell' {
+  if (/^\s*#!.*node/m.test(script) || /^\s*#!.*deno/m.test(script) || /^\s*#!.*bun/m.test(script)) return 'javascript'
+  if (/^\s*#!.*python/m.test(script)) return 'python'
+  return 'shell'
+}
+
 async function explainCache(): Promise<void> {
   const name = read(taskSelected)
   if (!name) return
@@ -231,7 +272,7 @@ async function createTask(): Promise<void> {
       set(taskFormDepends, '')
       set(taskFormUsage, '')
       await loadTasks()
-      await loadDashboard()
+      await loadDashboardAndCounts()
     })
   } finally {
     set(taskActionLoading, false)
@@ -271,6 +312,11 @@ async function runAffected(taskName: string): Promise<void> {
   } finally {
     set(taskActionLoading, false)
   }
+}
+
+async function openAffectedTask(taskName: string): Promise<void> {
+  set(taskAffected, null)
+  await loadTaskDetail(taskName)
 }
 
 function CreateTaskForm() {
@@ -326,116 +372,200 @@ function CreateTaskForm() {
 function TaskDetail() {
   const name = read(taskSelected)
   const detail = read(taskInfo)
-  const task = read(tasks).find((entry) => entry.name === name)
+  const allTasks = read(tasks)
+  const task = allTasks.find((entry) => entry.name === name)
   if (!name) return null
   const info = detail?.info
   const args = read(taskArgValues)
   const flags = read(taskFlagValues)
+  const source = info?.source || task?.source
+  const description = info?.description || task?.description
+  const script = taskScript(task, info)
+  const depends = formatDependencies(task?.depends)
+  const waitFor = formatDependencies(task?.wait_for)
+  const daemons = task?.daemons ? (Array.isArray(task.daemons) ? task.daemons.join(', ') : 'all') : ''
+  const outputs = task?.outputs && Array.isArray(task.outputs) ? task.outputs.join(', ') : ''
+  const detailItems: Array<{ label: string; value: string; code?: boolean }> = [
+    { label: 'Project', value: task?.projectLabel || '.' },
+    ...(depends ? [{ label: 'Depends', value: depends }] : []),
+    ...(waitFor ? [{ label: 'Wait for', value: waitFor }] : []),
+    ...(daemons ? [{ label: 'Daemons', value: daemons }] : []),
+    ...(task?.secrets?.length ? [{ label: 'Secrets', value: task.secrets.join(', ') }] : []),
+    ...(task?.timeout ? [{ label: 'Timeout', value: task.timeout }] : []),
+    ...(task?.dir ? [{ label: 'Directory', value: task.dir, code: true }] : []),
+    ...(task?.shell ? [{ label: 'Shell', value: task.shell }] : []),
+    ...(task?.sources?.length ? [{ label: 'Sources', value: task.sources.join(', ') }] : []),
+    ...(outputs ? [{ label: 'Outputs', value: outputs }] : []),
+    ...(task?.extends ? [{ label: 'Extends', value: task.extends, code: true }] : []),
+    ...(detail?.template ? [{ label: 'Template', value: detail.template.name, code: true }] : []),
+    ...(detail?.cache ? [{ label: 'Cache entries', value: `${detail.cache.entries.length}` }] : []),
+  ]
+  const hasArguments = Boolean(info?.usageSpec && (info.usageSpec.args.length || info.usageSpec.flags.length))
   return (
-    <Stack gap="sm">
+    <Stack gap="md">
       <Row justify="between" align="center" gap="sm" wrap>
+        <Button
+          size="xs"
+          variant="ghost"
+          icon="next"
+          onPress={() => {
+            set(taskSelected, null)
+            set(taskInfo, null)
+            set(taskExplain, null)
+          }}
+        >
+          Back to tasks
+        </Button>
         <Row gap="xs" align="center" wrap>
-          <Text weight="semibold">{name}</Text>
-          {task?.hide ? <Badge tone="neutral">hidden</Badge> : null}
-          {task?.cacheEnabled ? <Badge tone="accent">cache {task.cacheSummary ?? ''}</Badge> : null}
-          {task?.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
-        </Row>
-        <Row gap="xs">
-          <Button size="xs" variant="ghost" icon="file-text" onPress={() => { const source = info?.source || task?.source; if (source) void openFile(source) }}>
-            Open source
-          </Button>
-          <Button size="xs" variant="ghost" icon="close" onPress={() => { set(taskSelected, null); set(taskInfo, null); set(taskExplain, null) }}>
-            Close
-          </Button>
+          {allTasks.length > 1 ? (
+            <Select
+              label="Switch task"
+              labelHidden
+              value={name}
+              options={allTasks.map((entry) => ({ value: entry.name, label: entry.name }))}
+              onChange={(value) => void loadTaskDetail(value)}
+            />
+          ) : null}
+          {source ? (
+            <Button size="xs" variant="outline" icon="file-text" tooltip={source} onPress={() => void openFile(source)}>
+              Open source
+            </Button>
+          ) : null}
         </Row>
       </Row>
+      <Box direction="column" gap="xs" padding="sm" border radius="md" background="muted">
+        <Row gap="xs" align="center" wrap>
+          <Text weight="semibold" size="md">
+            {name}
+          </Text>
+          {task?.hide ? <Badge tone="neutral">hidden</Badge> : null}
+          {task?.cacheEnabled ? (
+            <Badge tone="accent">
+              cache{task.cacheSummary ? ` · ${task.cacheSummary}` : ''}
+            </Badge>
+          ) : null}
+          {task?.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
+        </Row>
+        {description ? (
+          <Text size="sm">{description}</Text>
+        ) : (
+          <Text muted size="sm">
+            No description
+          </Text>
+        )}
+        {source ? (
+          <Text muted size="xs">
+            {source}
+          </Text>
+        ) : null}
+      </Box>
       {read(taskInfoLoading) ? <LoadingLine label="Reading task info…" /> : null}
       {detail?.error ? (
         <Callout tone="warning" title="Could not read task info">
           <Text size="sm">{detail.error}</Text>
         </Callout>
       ) : null}
-      <KeyValue
-        items={[
-          { label: 'Description', value: info?.description || task?.description || '—' },
-          { label: 'Source', value: info?.source || task?.source || '—', code: true },
-          { label: 'Project', value: task?.projectLabel ?? '—' },
-          { label: 'Depends', value: task?.depends?.length ? task.depends.map((dep) => (typeof dep === 'string' ? dep : Array.isArray(dep) ? dep.join(' ') : dep.task)).join(', ') : '—' },
-          { label: 'Wait for', value: task?.wait_for?.length ? task.wait_for.map((dep) => (typeof dep === 'string' ? dep : Array.isArray(dep) ? dep.join(' ') : dep.task)).join(', ') : '—' },
-          ...(task?.daemons ? [{ label: 'Daemons', value: Array.isArray(task.daemons) ? task.daemons.join(', ') : task.daemons ? 'all' : '—' }] : []),
-          ...(task?.secrets?.length ? [{ label: 'Secrets', value: task.secrets.join(', ') }] : []),
-          ...(task?.timeout ? [{ label: 'Timeout', value: task.timeout }] : []),
-          ...(detail?.template ? [{ label: 'Template', value: detail.template.name, code: true }] : []),
-          ...(detail?.cache ? [{ label: 'Cache entries', value: `${detail.cache.entries.length} (${detail.cache.entries.reduce((total, entry) => total + (entry.size_bytes ?? 0), 0)} bytes)` }] : []),
-        ]}
-      />
-      {info?.run ? <CodeView label="Run" code={info.run} language={/^\s*#!.*node/m.test(info.run) ? 'javascript' : /^\s*#!.*python/m.test(info.run) ? 'python' : 'shell'} maxHeight="md" wrap /> : null}
-      {info?.usageSpec && (info.usageSpec.args.length || info.usageSpec.flags.length) ? (
-        <Stack gap="sm">
-          <Text weight="medium" size="sm">
-            Task arguments
-          </Text>
-          {info.usageSpec.args.map((arg) => (
-            <Stack key={arg.name} gap="xs">
-              <Text size="sm">
-                {arg.name}
-                {arg.required ? ' *' : ''}
-              </Text>
-              {arg.help ? <Text muted size="xs">{arg.help}</Text> : null}
-              {arg.choices?.length ? (
-                <Select
-                  label={`Argument ${arg.name}`}
-                  labelHidden
-                  value={args[arg.name] ?? ''}
-                  options={[{ value: '', label: arg.required ? '(choose)' : '(skip)' }, ...arg.choices.map((choice) => ({ value: choice, label: choice }))]}
-                  onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
-                />
-              ) : (
-                <Input
-                  label={`Argument ${arg.name}`}
-                  labelHidden
-                  placeholder={arg.default ?? `value for ${arg.name}`}
-                  value={args[arg.name] ?? ''}
-                  onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
-                />
-              )}
-            </Stack>
-          ))}
-          {info.usageSpec.flags.map((flag) => (
-            <Stack key={flag.name} gap="xs">
-              <Text size="sm">
-                {flag.name}
-                {flag.arg ? ` <${flag.arg}>` : ''}
-              </Text>
-              {flag.help ? <Text muted size="xs">{flag.help}</Text> : null}
-              {flag.arg ? (
-                flag.choices?.length ? (
+      <Row gap="xs" wrap>
+        <Button icon="play" onPress={() => void runSelected('run')} disabled={read(taskRunning) || read(taskInfoLoading)}>
+          Run task
+        </Button>
+        <Button variant="outline" icon="activity" onPress={() => void runSelected('watch')} disabled={read(taskRunning) || read(taskInfoLoading)}>
+          Watch
+        </Button>
+        <Button variant="outline" onPress={() => void runSelected('off')} disabled={read(taskRunning) || read(taskInfoLoading)}>
+          Run without cache
+        </Button>
+        <Button variant="outline" icon="zap" onPress={() => void runSelected('force')} disabled={read(taskRunning) || read(taskInfoLoading)}>
+          Force run
+        </Button>
+      </Row>
+      {hasArguments && info?.usageSpec ? (
+        <Collapsible title="Arguments and flags" defaultOpen={true}>
+          <Stack gap="sm">
+            {info.usageSpec.args.map((arg) => (
+              <Stack key={`arg-${arg.name}`} gap="xs">
+                <Row gap="xs" align="center" wrap>
+                  <Text size="sm" weight="medium">
+                    {arg.name}
+                  </Text>
+                  {arg.required ? <Badge tone="warning">required</Badge> : null}
+                  {arg.default !== undefined ? (
+                    <Text muted size="xs">
+                      {tr('default: {value}', { value: arg.default })}
+                    </Text>
+                  ) : null}
+                </Row>
+                {arg.help ? (
+                  <Text muted size="xs">
+                    {arg.help}
+                  </Text>
+                ) : null}
+                {arg.choices?.length ? (
                   <Select
-                    label={`Flag ${flag.name}`}
+                    label={`Argument ${arg.name}`}
                     labelHidden
-                    value={flags[flag.name] ?? ''}
-                    options={[{ value: '', label: '(not set)' }, ...flag.choices.map((choice) => ({ value: choice, label: choice }))]}
-                    onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+                    value={args[arg.name] ?? ''}
+                    options={[{ value: '', label: arg.required ? '(choose)' : '(skip)' }, ...arg.choices.map((choice) => ({ value: choice, label: choice }))]}
+                    onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
                   />
                 ) : (
                   <Input
-                    label={`Flag ${flag.name}`}
+                    label={`Argument ${arg.name}`}
                     labelHidden
-                    placeholder={flag.default ?? `value for ${flag.name}`}
-                    value={flags[flag.name] ?? ''}
-                    onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+                    placeholder={arg.default ?? `value for ${arg.name}`}
+                    value={args[arg.name] ?? ''}
+                    onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
                   />
-                )
-              ) : (
-                <Checkbox
-                  label={`Pass ${flag.name}`}
-                  checked={flags[flag.name] === 'true'}
-                  onChange={(checked) => set(taskFlagValues, { ...flags, [flag.name]: checked ? 'true' : '' })}
-                />
-              )}
-            </Stack>
-          ))}
-        </Stack>
+                )}
+              </Stack>
+            ))}
+            {info.usageSpec.flags.map((flag) => (
+              <Stack key={`flag-${flag.name}`} gap="xs">
+                <Row gap="xs" align="center" wrap>
+                  <Text size="sm" weight="medium">
+                    {flag.name}
+                    {flag.arg ? ` <${flag.arg}>` : ''}
+                  </Text>
+                  {flag.default !== undefined ? (
+                    <Text muted size="xs">
+                      {tr('default: {value}', { value: String(flag.default) })}
+                    </Text>
+                  ) : null}
+                </Row>
+                {flag.help ? (
+                  <Text muted size="xs">
+                    {flag.help}
+                  </Text>
+                ) : null}
+                {flag.arg ? (
+                  flag.choices?.length ? (
+                    <Select
+                      label={`Flag ${flag.name}`}
+                      labelHidden
+                      value={flags[flag.name] ?? ''}
+                      options={[{ value: '', label: '(not set)' }, ...flag.choices.map((choice) => ({ value: choice, label: choice }))]}
+                      onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+                    />
+                  ) : (
+                    <Input
+                      label={`Flag ${flag.name}`}
+                      labelHidden
+                      placeholder={flag.default ?? `value for ${flag.name}`}
+                      value={flags[flag.name] ?? ''}
+                      onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+                    />
+                  )
+                ) : (
+                  <Checkbox
+                    label={`Pass ${flag.name}`}
+                    checked={flags[flag.name] === 'true'}
+                    onChange={(checked) => set(taskFlagValues, { ...flags, [flag.name]: checked ? 'true' : '' })}
+                  />
+                )}
+              </Stack>
+            ))}
+          </Stack>
+        </Collapsible>
       ) : (
         <Input
           label="Extra arguments (optional)"
@@ -444,19 +574,19 @@ function TaskDetail() {
           onChange={(value) => set(taskArgValues, { ...args, __extra: value })}
         />
       )}
+      {script ? (
+        <CodeView label="Run script" code={script} language={runLanguage(script)} maxHeight="md" wrap />
+      ) : !read(taskInfoLoading) ? (
+        <Text muted size="sm">
+          This task has no run script.
+        </Text>
+      ) : null}
+      {detailItems.length ? (
+        <Collapsible title="Task details" defaultOpen={true}>
+          <KeyValue items={detailItems} />
+        </Collapsible>
+      ) : null}
       <Row gap="xs" wrap>
-        <Button icon="play" onPress={() => void runSelected('run')} disabled={read(taskRunning)}>
-          Run task
-        </Button>
-        <Button variant="outline" icon="activity" onPress={() => void runSelected('watch')} disabled={read(taskRunning)}>
-          Watch
-        </Button>
-        <Button variant="outline" onPress={() => void runSelected('off')} disabled={read(taskRunning)}>
-          Run without cache
-        </Button>
-        <Button variant="outline" icon="zap" onPress={() => void runSelected('force')} disabled={read(taskRunning)}>
-          Force run
-        </Button>
         <Button variant="ghost" icon="search" onPress={() => void explainCache()} disabled={read(taskExplainLoading)}>
           Explain cache key
         </Button>
@@ -503,7 +633,6 @@ function TaskDetail() {
     </Stack>
   )
 }
-
 function GraphSection() {
   if (!read(taskGraphOpen)) return null
   const graph = read(taskGraph)
@@ -561,43 +690,88 @@ function GraphSection() {
 function AffectedSection() {
   const data = read(taskAffected)
   if (!data && !read(taskAffectedLoading)) return null
+  const selection = data?.selection
+  const choices = data?.choices ?? []
+  const projects = Array.isArray(selection?.projects) ? selection.projects : []
   return (
     <Collapsible title="Affected tasks" open defaultOpen={true}>
       <Stack gap="sm">
         {read(taskAffectedLoading) ? <LoadingLine label="Selecting affected projects…" /> : null}
         {data?.error ? (
           <Callout tone={data.supported ? 'warning' : 'neutral'} title={data.supported ? 'Could not compute affected tasks' : 'Affected tasks require mise 2026.10.6+'}>
-            <Text size="sm">{data.error}</Text>
+            <Stack gap="xs">
+              <Text size="sm">{data.error}</Text>
+              <Row gap="xs">
+                {data.supported ? (
+                  <Button size="xs" icon="refresh" onPress={() => void loadAffected()} disabled={read(taskAffectedLoading)}>
+                    Retry
+                  </Button>
+                ) : null}
+                <Button size="xs" variant="ghost" onPress={() => set(taskAffected, null)}>
+                  Close
+                </Button>
+              </Row>
+            </Stack>
           </Callout>
         ) : null}
-        {data?.selection ? (
+        {selection ? (
           <>
             <KeyValue
               items={[
-                { label: 'Base', value: data.selection.base, code: true },
-                { label: 'Head', value: data.selection.head, code: true },
-                { label: 'Affected projects', value: data.selection.projects.length },
-                { label: 'Tasks', value: data.choices.length },
+                { label: 'Base', value: selection.base || '—', code: true },
+                { label: 'Head', value: selection.head || '—', code: true },
+                { label: 'Affected projects', value: projects.length },
+                { label: 'Tasks', value: choices.length },
               ]}
             />
-            {data.choices.length ? (
+            {projects.length ? (
               <Stack gap="xs">
-                {data.choices.map((choice) => (
-                  <Row key={choice.name} justify="between" align="center" gap="sm">
+                <Text weight="medium" size="sm">
+                  Affected projects
+                </Text>
+                {projects.map((project) => (
+                  <Box key={project.id || project.root} direction="column" gap="none" padding="sm" border radius="md">
+                    <Text size="sm" weight="medium">
+                      {project.root ? `//${project.root}` : '// (monorepo root)'}
+                    </Text>
+                    {project.reasons?.length ? (
+                      <Text muted size="xs">
+                        {project.reasons.map((reason) => (reason.path ? `${reason.type}: ${reason.path}` : reason.type)).join(', ')}
+                      </Text>
+                    ) : null}
+                  </Box>
+                ))}
+              </Stack>
+            ) : null}
+            {choices.length ? (
+              <Stack gap="xs">
+                {choices.map((choice) => (
+                  <Box key={choice.name} direction="row" justify="between" align="center" gap="sm" padding="sm" border radius="md" wrap>
                     <Stack gap="none">
-                      <Text weight="medium" size="sm">
+                      <Text weight="semibold" size="sm">
                         {choice.name}
                       </Text>
                       <Text muted size="xs">
-                        {choice.projectRoots.map((root) => (root ? `//${root}` : '// (root)')).join(', ')}
+                        {choice.projectRoots.length
+                          ? choice.projectRoots.map((root) => (root ? `//${root}` : '// (monorepo root)')).join(', ')
+                          : tr('Workspace root')}
                       </Text>
                     </Stack>
-                    <Button size="xs" icon="play" onPress={() => void runAffected(choice.name)} disabled={read(taskActionLoading)}>
-                      Run affected
-                    </Button>
-                  </Row>
+                    <Row gap="xs" align="center">
+                      <Button size="xs" variant="outline" icon="info" onPress={() => void openAffectedTask(choice.name)}>
+                        Details
+                      </Button>
+                      <Button size="xs" icon="play" onPress={() => void runAffected(choice.name)} disabled={read(taskActionLoading)}>
+                        Run affected
+                      </Button>
+                    </Row>
+                  </Box>
                 ))}
               </Stack>
+            ) : !projects.length ? (
+              <Text muted size="sm">
+                No affected projects match the current git changes.
+              </Text>
             ) : (
               <Text muted size="sm">
                 No tasks are affected by the current git changes.
@@ -665,11 +839,13 @@ export default function TasksTab() {
   }
   const validation = read(taskValidation)
   const issueCount = (validation?.errors ?? 0) + (validation?.warnings ?? 0)
+  const selectedTask = read(taskSelected)
+  if (selectedTask) return <TaskDetail />
   return (
     <Stack gap="md">
       <Row gap="xs" align="end" wrap>
         <Input label="Search tasks" labelHidden placeholder="Filter by name, alias, description or source" value={read(tasksSearch)} onChange={(value) => set(tasksSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTasks(); await loadDashboard() })} disabled={read(tasksLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTasks(); await loadDashboardAndCounts() })} disabled={read(tasksLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
@@ -716,8 +892,20 @@ export default function TasksTab() {
           <Stack gap="xs">
             {validation?.issues?.map((issue, index) => (
               <Callout key={`${issue.task}-${index}`} tone={issue.severity === 'error' ? 'danger' : issue.severity === 'warning' ? 'warning' : 'neutral'} title={`${issue.task} · ${issue.category}`}>
-                <Text size="sm">{issue.message}</Text>
-                {issue.details ? <Text muted size="xs">{issue.details}</Text> : null}
+                <Stack gap="xs">
+                  <Text size="sm">{issue.message}</Text>
+                  {issue.details ? <Text muted size="xs">{issue.details}</Text> : null}
+                  {(() => {
+                    const sourceTask = all.find((task) => task.name === issue.task)
+                    return sourceTask?.source ? (
+                      <Row>
+                        <Button size="xs" variant="ghost" icon="file-text" onPress={() => void openFile(sourceTask.source)}>
+                          Open source
+                        </Button>
+                      </Row>
+                    ) : null
+                  })()}
+                </Stack>
               </Callout>
             ))}
           </Stack>
@@ -729,14 +917,15 @@ export default function TasksTab() {
             <Collapsible key={group} title={`${read(tasksGroupByProject) ? group : group || '.'} · ${list.length}`} defaultOpen={true}>
               <Stack gap="xs">
                 {list.map((task) => (
-                  <Row key={task.name} justify="between" align="center" gap="sm">
+                  <Box key={task.name} direction="row" justify="between" align="center" gap="sm" padding="sm" border radius="md" wrap>
                     <Stack gap="none">
                       <Row gap="xs" align="center" wrap>
-                        <Text weight={read(taskSelected) === task.name ? 'semibold' : 'medium'} size="sm">
+                        <Text weight="semibold" size="sm">
                           {task.name}
                         </Text>
                         {task.hide ? <Badge tone="neutral">hidden</Badge> : null}
                         {task.cacheEnabled ? <Badge tone="accent">cache</Badge> : null}
+                        {task.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
                       </Row>
                       {task.description ? (
                         <Text muted size="xs">
@@ -744,16 +933,19 @@ export default function TasksTab() {
                         </Text>
                       ) : null}
                       <Text muted size="xs">
+                        {task.projectLabel && read(tasksGroupByProject) ? `${task.projectLabel} · ` : ''}
                         {task.source}
                       </Text>
                     </Stack>
-                    <Button size="xs" variant={read(taskSelected) === task.name ? 'solid' : 'outline'} onPress={() => void loadTaskDetail(task.name)}>
-                      {read(taskSelected) === task.name ? 'Selected' : 'Details'}
-                    </Button>
-                    <Button size="xs" icon="play" onPress={() => { void loadTaskDetail(task.name); void action(async () => { set(taskSelected, task.name); set(taskRunning, true); try { const result = await request('mise.tasks.run', { workspaceId: currentWorkspaceId(), name: task.name, args: [], cache: 'default' }); setNotice(result.message, 'success') } finally { set(taskRunning, false) } }) }}>
-                      Run
-                    </Button>
-                  </Row>
+                    <Row gap="xs" align="center">
+                      <Button size="xs" variant="outline" icon="info" onPress={() => void loadTaskDetail(task.name)}>
+                        Details
+                      </Button>
+                      <Button size="xs" icon="play" onPress={() => void runTaskByName(task.name)} disabled={read(taskRunning)}>
+                        Run
+                      </Button>
+                    </Row>
+                  </Box>
                 ))}
               </Stack>
             </Collapsible>
@@ -765,7 +957,6 @@ export default function TasksTab() {
           description="Create a task with New task, or add [tasks.<name>] to mise.toml or a file in mise-tasks/."
         />
       ) : null}
-      <TaskDetail />
       <GraphSection />
       <AffectedSection />
       <TemplatesSection />

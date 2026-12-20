@@ -91,6 +91,9 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
     assert.equal(approval.ok, true)
     const logs = await worker.request('mise.logs', {})
     assert.ok(Array.isArray(logs.logs))
+    const opened = await worker.request('mise.open', { path: path.join(dir, 'mise.toml') })
+    assert.equal(opened.opened, true)
+    assert.ok(host.callsOf('editor.open').some((call) => JSON.stringify(call).includes('mise.toml')))
   } finally {
     await worker.deactivate()
     await rm(dir, { recursive: true, force: true })

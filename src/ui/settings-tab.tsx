@@ -29,7 +29,7 @@ import {
   diagnosticsLoading,
   extensionLoading,
   extensionReport,
-  loadDashboard,
+  loadDashboardAndCounts,
   loadDiagnostics,
   loadSettings,
   openExternal,
@@ -69,7 +69,7 @@ async function editSetting(): Promise<void> {
       setNotice(result.message, 'success')
       set(settingsEditOpen, false)
       await loadSettings()
-      await loadDashboard()
+      await loadDashboardAndCounts()
     })
   } finally {
     set(settingActionLoading, null)
@@ -107,7 +107,7 @@ async function trustConfigs(): Promise<void> {
     await action(async () => {
       const result = await request('mise.workspace.trust', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 })
       setNotice(result.message, result.errors.length ? 'warning' : 'success')
-      await loadDashboard()
+      await loadDashboardAndCounts()
       await loadSettings()
       void loadDiagnostics()
     })
@@ -122,7 +122,7 @@ async function approveBinary(approve: boolean): Promise<void> {
     await action(async () => {
       const result = await request('mise.binary.approve', { workspaceId: currentWorkspaceId(), approve })
       setNotice(result.ok ? (approve ? 'Workspace mise binary approved' : 'Workspace mise binary rejected') : 'Could not update binary approval', result.ok ? 'success' : 'warning')
-      await loadDashboard()
+      await loadDashboardAndCounts()
       await loadSettings()
     })
   } finally {
@@ -155,7 +155,7 @@ async function ignoreVersion(): Promise<void> {
     await action(async () => {
       await request('mise.settings.ignoreVersion', { latest: version.latest as string })
       setNotice(tr('Ignoring mise {version}', { version: version.latest }), 'neutral')
-      await loadDashboard()
+      await loadDashboardAndCounts()
       await loadSettings()
     })
   } finally {
@@ -416,7 +416,7 @@ export default function SettingsTab() {
         </Text>
       </Row>
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadSettings(); await loadDiagnostics(); await loadDashboard() })} disabled={read(settingsLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadSettings(); await loadDiagnostics(); await loadDashboardAndCounts() })} disabled={read(settingsLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="info" onPress={() => void runDoctor()} disabled={read(doctorLoading)}>

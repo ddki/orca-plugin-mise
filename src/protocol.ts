@@ -219,6 +219,10 @@ declare module 'orca' {
         projects?: Array<{ root: string; label: string; envs: EnvView[] }>
       }
     }
+    'mise.env.definition': {
+      input: { workspaceId?: string; name: string; source?: string }
+      output: { opened: boolean; message: string }
+    }
     'mise.env.set': {
       input: { workspaceId?: string; file?: string; name: string; value: string }
       output: { terminalId?: string; command: string; message: string }

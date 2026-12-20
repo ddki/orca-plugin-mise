@@ -50,9 +50,9 @@ export function mono(value: string): OrcaNode {
   return <Code>{value}</Code>
 }
 
-export async function openFile(path: string): Promise<void> {
+export async function openFile(path: string, line?: number): Promise<void> {
   try {
-    const result = await request('mise.open', { workspaceId: currentWorkspaceId(), path })
+    const result = await request('mise.open', { workspaceId: currentWorkspaceId(), path, ...(line ? { line } : {}) })
     if (!result.opened) setNotice(result.message, 'warning')
   } catch (error) {
     setNotice(errorText(error), 'danger')

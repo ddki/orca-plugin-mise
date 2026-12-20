@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.0
+
+- Tasks tab UX overhaul: clearer task cards, a focused detail view with Back/Switch
+  task, run/watch/cache actions at the top, argument/flag forms, run script, task
+  facts, cache explanation/entries and clickable validation sources.
+- Fix "Could not compute affected tasks: Cannot read properties of undefined (reading
+  'map')": normalize partial/older mise affected JSON, show affected projects with
+  reasons and workspace-root tasks, add Retry and cleaner error messages.
+- Environment tab UX overhaul: masked values reveal/hide on click, source buttons jump
+  to the defining file, show exact config line numbers, add Find definition fallback
+  for tool-provided variables, and make details/copy of full values easier.
+- Fix all "Open source/definition" actions in real Orca: `editor.open` now receives a
+  workspace-relative path (absolute paths were rejected by Orca), with line numbers
+  included in the open message and UI.
+- Tools tab detail view is now focused with actions at the top; fix outdated-tools
+  "loaded" state; ensure overview counts refresh after tab actions.
+
 ## 1.0.3
 
 - Performance: split the fast dashboard (workspace/binary/version/trust/warnings) from

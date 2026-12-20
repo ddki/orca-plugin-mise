@@ -303,6 +303,7 @@ export type EnvView = {
   name: string
   value: string
   source?: string
+  line?: number
   tool?: string
   projectRoot?: string
   projectLabel?: string

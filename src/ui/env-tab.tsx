@@ -1,4 +1,6 @@
 import {
+  Badge,
+  Box,
   Button,
   Callout,
   CodeView,
@@ -8,12 +10,10 @@ import {
   Row,
   Stack,
   Switch,
-  Table,
   Text,
   atom,
   read,
   set,
-  type TableRow,
 } from './i18n-ui'
 import type { EnvView } from '../core/types'
 import { EmptyHint, LoadingLine, openFile } from './common'
@@ -31,7 +31,7 @@ import {
   envSearch,
   envs,
   envsLoading,
-  loadDashboard,
+  loadDashboardAndCounts,
   loadEnvs,
   request,
   setNotice,
@@ -41,6 +41,7 @@ import {
 const pathOpen = atom(false)
 const envSelected = atom<string | null>(null)
 const envActionLoading = atom(false)
+const envRevealed = atom<Record<string, boolean>>({})
 
 function mask(value: string): string {
   if (!value) return ''
@@ -49,6 +50,105 @@ function mask(value: string): string {
 
 function envKey(env: EnvView): string {
   return `${env.name}|${env.source ?? ''}|${env.tool ?? ''}|${env.projectRoot ?? ''}`
+}
+
+function isRevealed(env: EnvView): boolean {
+  return read(showEnvValues) || Boolean(read(envRevealed)[envKey(env)])
+}
+
+function toggleReveal(env: EnvView): void {
+  const key = envKey(env)
+  const next = { ...read(envRevealed) }
+  if (next[key]) delete next[key]
+  else next[key] = true
+  set(envRevealed, next)
+}
+
+function definitionLabel(env: EnvView): string {
+  if (!env.source) return ''
+  const parts = env.source.split(/[\\/]/).filter(Boolean)
+  const tail = parts.slice(-2).join('/')
+  return `${tail || env.source}${env.line ? `:${env.line}` : ''}`
+}
+
+function compactValue(value: string): string {
+  return value.length > 120 ? `${value.slice(0, 117)}…` : value
+}
+
+async function findDefinition(env: EnvView): Promise<void> {
+  if (env.source) {
+    await openFile(env.source, env.line)
+    return
+  }
+  await action(async () => {
+    const result = await request('mise.env.definition', { workspaceId: currentWorkspaceId(), name: env.name })
+    setNotice(result.message, result.opened ? 'success' : 'warning')
+  })
+}
+
+function ValueButton({ env }: { env: EnvView }) {
+  const revealed = isRevealed(env)
+  const value = env.value || ''
+  return (
+    <Button
+      size="xs"
+      variant="ghost"
+      tooltip={revealed ? tr('Click to hide value') : tr('Click to show value')}
+      onPress={() => toggleReveal(env)}
+    >
+      {value ? (revealed ? compactValue(value) : mask(value)) : '—'}
+    </Button>
+  )
+}
+
+function EnvRow({ env }: { env: EnvView }) {
+  const key = envKey(env)
+  const selected = read(envSelected) === key
+  const revealed = isRevealed(env)
+  const hasValue = Boolean(env.value)
+  return (
+    <Box direction="column" gap="xs" padding="sm" border radius="md">
+      <Row justify="between" align="center" gap="sm" wrap>
+        <Row gap="xs" align="center" wrap>
+          <Text weight="semibold" size="sm">
+            {env.name}
+          </Text>
+          {env.tool ? <Badge tone="neutral">{env.tool}</Badge> : null}
+          {env.projectLabel ? <Badge tone="neutral">{env.projectLabel}</Badge> : null}
+          {hasValue && !revealed ? <Badge tone="warning">hidden</Badge> : null}
+        </Row>
+        <Button size="xs" variant="ghost" icon="info" onPress={() => set(envSelected, selected ? null : key)}>
+          {selected ? 'Hide details' : 'Details'}
+        </Button>
+      </Row>
+      <Row gap="xs" align="center" wrap>
+        <Text muted size="xs">
+          Value
+        </Text>
+        <ValueButton env={env} />
+        {env.source ? (
+          <Button
+            size="xs"
+            variant="ghost"
+            icon="file-text"
+            tooltip={env.source}
+            onPress={() => void openFile(env.source as string, env.line)}
+          >
+            {definitionLabel(env)}
+          </Button>
+        ) : (
+          <Button size="xs" variant="ghost" icon="search" onPress={() => void findDefinition(env)}>
+            Find definition
+          </Button>
+        )}
+      </Row>
+      {env.source ? (
+        <Text muted size="xs">
+          {env.source}
+        </Text>
+      ) : null}
+    </Box>
+  )
 }
 
 async function setEnvVar(): Promise<void> {
@@ -71,7 +171,7 @@ async function setEnvVar(): Promise<void> {
       set(envFormName, '')
       set(envFormValue, '')
       await loadEnvs()
-      await loadDashboard()
+      await loadDashboardAndCounts()
     })
   } finally {
     set(envActionLoading, false)
@@ -123,6 +223,42 @@ function EnvForm() {
   )
 }
 
+function SelectedEnvDetail({ env }: { env: EnvView }) {
+  const revealed = isRevealed(env)
+  return (
+    <Box direction="column" gap="sm" padding="sm" border radius="md" background="muted">
+      <Row justify="between" align="center" gap="sm" wrap>
+        <Text weight="semibold">{env.name}</Text>
+        <Row gap="xs" align="center">
+          <Button size="xs" variant="ghost" icon="file-text" onPress={() => void findDefinition(env)}>
+            {env.source ? 'Open definition' : 'Find definition'}
+          </Button>
+          <Button size="xs" variant="ghost" onPress={() => set(envSelected, null)}>
+            Close
+          </Button>
+        </Row>
+      </Row>
+      <Row gap="xs" align="center" wrap>
+        <Text muted size="xs">
+          Value
+        </Text>
+        <ValueButton env={env} />
+      </Row>
+      {revealed && env.value ? <CodeView code={env.value} language="text" maxHeight="sm" wrap /> : null}
+      <KeyValue
+        items={[
+          { label: 'Name', value: env.name, code: true },
+          { label: 'Tool', value: env.tool ?? '—' },
+          ...(env.projectLabel ? [{ label: 'Project', value: env.projectLabel }] : []),
+          ...(env.source
+            ? [{ label: 'Source', value: `${env.source}${env.line ? `:${env.line}` : ''}`, code: true as const }]
+            : []),
+        ]}
+      />
+    </Box>
+  )
+}
+
 export default function EnvTab() {
   const query = read(envSearch).trim().toLowerCase()
   const all = read(envs)
@@ -131,23 +267,13 @@ export default function EnvTab() {
     return `${env.name} ${env.value} ${env.tool ?? ''} ${env.source ?? ''} ${env.projectLabel ?? ''}`.toLowerCase().includes(query)
   })
   const roots = Array.from(new Set(all.map((env) => env.source ?? '')))
-  const rows: TableRow[] = list.map((env) => ({
-    key: envKey(env),
-    cells: {
-      name: env.name,
-      value: read(showEnvValues) ? env.value : mask(env.value),
-      tool: env.tool ?? '—',
-      source: env.source ? env.source : '—',
-      project: env.projectLabel ?? '.',
-    },
-  }))
   const selectedKey = read(envSelected)
   const selected = all.find((env) => envKey(env) === selectedKey)
   return (
     <Stack gap="md">
       <Row gap="xs" align="end" wrap>
         <Input label="Search environment" labelHidden placeholder="Filter by name, value, tool or source" value={read(envSearch)} onChange={(value) => set(envSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadEnvs(); await loadDashboard() })} disabled={read(envsLoading)}>
+        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadEnvs(); await loadDashboardAndCounts() })} disabled={read(envsLoading)}>
           Refresh
         </Button>
         <Button variant="outline" icon="add" onPress={() => set(envFormOpen, !read(envFormOpen))}>
@@ -190,58 +316,18 @@ export default function EnvTab() {
         </Stack>
       ) : null}
       {list.length ? (
-        <Table
-          label="mise environment variables"
-          columns={[
-            { key: 'name', label: 'Name', width: 'auto' },
-            { key: 'value', label: 'Value', width: 'auto' },
-            { key: 'tool', label: 'Tool', width: 'auto', hideBelow: 'sm' },
-            { key: 'source', label: 'Source', width: 'auto', hideBelow: 'md' },
-            { key: 'project', label: 'Project', width: 'auto', hideBelow: 'md' },
-          ]}
-          rows={rows}
-          selectionMode="single"
-          selected={selectedKey ? [selectedKey] : []}
-          onSelectionChange={(selection) => set(envSelected, selection.keys[0] ?? null)}
-          onRowAction={(row) => {
-            const env = all.find((entry) => envKey(entry) === row.key)
-            if (env?.source) void openFile(env.source)
-          }}
-          maxHeight="lg"
-          emptyText="No environment variables match the filter"
-        />
+        <Stack gap="xs">
+          {list.map((env) => (
+            <EnvRow key={envKey(env)} env={env} />
+          ))}
+        </Stack>
       ) : !read(envsLoading) ? (
         <EmptyHint
           title="No mise environment variables found"
           description="Add [env] entries to mise.toml, or use Add variable to set one with mise set."
         />
       ) : null}
-      {selected ? (
-        <Stack gap="sm">
-          <Row justify="between" align="center" gap="sm">
-            <Text weight="semibold">{selected.name}</Text>
-            <Row gap="xs">
-              {selected.source ? (
-                <Button size="xs" variant="ghost" icon="file-text" onPress={() => void openFile(selected.source as string)}>
-                  Open definition
-                </Button>
-              ) : null}
-              <Button size="xs" variant="ghost" onPress={() => set(envSelected, null)}>
-                Close
-              </Button>
-            </Row>
-          </Row>
-          <KeyValue
-            items={[
-              { label: 'Name', value: selected.name, code: true },
-              { label: 'Value', value: read(showEnvValues) ? selected.value : tr('•••••••• (hidden — use Show values)'), code: true },
-              { label: 'Tool', value: selected.tool ?? '—' },
-              { label: 'Source', value: selected.source ?? '—', code: true },
-              { label: 'Project', value: selected.projectLabel ?? '—' },
-            ]}
-          />
-        </Stack>
-      ) : null}
+      {selected ? <SelectedEnvDetail env={selected} /> : null}
       {read(envProjects).length ? (
         <Stack gap="sm">
           <Text weight="medium" size="sm">
@@ -249,30 +335,18 @@ export default function EnvTab() {
           </Text>
           {read(envProjects).map((project) => (
             <Collapsible key={project.root} title={`${project.label} · ${project.envs.length}`} defaultOpen={false}>
-              <Table
-                label={`Environment of ${project.label}`}
-                columns={[
-                  { key: 'name', label: 'Name', width: 'auto' },
-                  { key: 'value', label: 'Value', width: 'auto' },
-                  { key: 'source', label: 'Source', width: 'auto', hideBelow: 'md' },
-                ]}
-                rows={project.envs.map((env) => ({
-                  key: envKey(env),
-                  cells: {
-                    name: env.name,
-                    value: read(showEnvValues) ? env.value : mask(env.value),
-                    source: env.source ?? '—',
-                  },
-                }))}
-                maxHeight="md"
-              />
+              <Stack gap="xs">
+                {project.envs.map((env) => (
+                  <EnvRow key={envKey(env)} env={env} />
+                ))}
+              </Stack>
             </Collapsible>
           ))}
         </Stack>
       ) : null}
       <Callout tone="neutral" title={plural('{count} source file', '{count} source files', roots.length)}>
         <Text muted size="xs">
-          Hide sensitive values by switching off Show values. Open definition on a row jumps to the mise config or env file that defines the variable.
+          Click a masked value to show or hide it. Click a source file to open the mise config or env file that defines the variable.
         </Text>
       </Callout>
     </Stack>

@@ -110,6 +110,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |
 | Package-manager-aware mise updates | ✅ reads mise `self_update_instructions` (WinGet/apt/dnf/COPR/custom packagers) and path detection (Homebrew/Scoop/Chocolatey); runs the right update command or opens docs; stops locking mise MCP servers on Windows |
 | Performance | ✅ fast dashboard split from deferred counts, parallel worker/service probes, command coalescing + short-TTL caches, fast filesystem updater detection, active-tab-first loading |
+| Task/Env UX | ✅ focused task/tool detail views with top actions + back/switch; clickable masked env values; source definition opens workspace-relative file with line info; affected-task JSON tolerant + retry |
 | Internationalization | ✅ English + Simplified Chinese (简体中文); default auto matches Orca/computer language; worker notifications/messages follow the same setting; switchable in Settings tab or `language` setting |
 
 ## VS Code extension configuration + snippets + MCP

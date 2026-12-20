@@ -7,6 +7,7 @@ import {
   getAffectedTaskChoices,
   getLocalTaskName,
   getTaskNameParts,
+  normalizeAffectedSelection,
   parseTaskInfoJson,
   parseUsageSpecText,
   renderDepsArray,
@@ -109,4 +110,35 @@ test('builds affected task choices and cache formatting', () => {
   assert.equal(formatDuration(1_500_000_000), '1.5s')
   assert.equal(formatCacheSummary([]), 'no entries')
   assert.equal(formatCacheSummary([{ key: 'k', current: true, size_bytes: 2048, restored_bytes: 1, execution_duration_ns: 1, last_accessed: 1, outputs: [] }]), '1 entry · 2 KB')
+})
+
+test('tolerates partial or older-mise affected selections', () => {
+  assert.deepEqual(normalizeAffectedSelection(undefined), { base: '', head: '', projects: [], tasks: [] })
+  assert.deepEqual(
+    getAffectedTaskChoices({ base: 'HEAD~1', head: 'HEAD', projects: [], tasks: undefined as never }),
+    []
+  )
+  const normalized = normalizeAffectedSelection({
+    base: 'HEAD~1',
+    head: 'HEAD',
+    tasks: [{ name: '//app:build', projects: undefined }, '//app:test', null],
+  })
+  assert.deepEqual(normalized.projects, [])
+  assert.deepEqual(normalized.tasks, [
+    { name: '//app:build', projects: [] },
+    { name: '//app:test', projects: [] },
+  ])
+  assert.deepEqual(getAffectedTaskChoices(normalized), [
+    { name: 'build', projectRoots: [] },
+    { name: 'test', projectRoots: [] },
+  ])
+  assert.deepEqual(
+    getAffectedTaskChoices({
+      base: '',
+      head: '',
+      projects: undefined as never,
+      tasks: [{ name: '//:lint', projects: ['root'] }],
+    }),
+    [{ name: 'lint', projectRoots: ['root'] }]
+  )
 })
