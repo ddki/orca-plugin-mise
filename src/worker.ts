@@ -165,6 +165,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       runtime.invalidate()
       return { terminalId: handle.terminalId, command: handle.command, message: handle.message }
     }
+    if (update.commandText) {
+      const handle = await openTerminal(runtime.orca, workspace, update.label ?? 'Update mise', update.commandText)
+      runtime.invalidate()
+      return {
+        terminalId: handle.terminalId,
+        command: handle.command,
+        message: runtime.t('Running: {command}', { command: handle.command }),
+      }
+    }
     if (update.command?.length) {
       const [program, ...args] = update.command
       const command = formatCommand(program as string, args)

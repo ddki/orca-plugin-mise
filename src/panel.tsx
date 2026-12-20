@@ -124,7 +124,7 @@ export default function Panel() {
   }))
   const version = data?.version
   const updateInfo = data?.update
-  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length)
+  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length || updateInfo?.commandText)
   const showUpdate = Boolean(version?.newVersionAvailable && version.latest && data?.ignoredVersion !== version.latest)
   return (
     <Stack gap="md">

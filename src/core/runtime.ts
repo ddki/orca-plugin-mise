@@ -31,7 +31,12 @@ import type {
   MiseVersionInfo,
   WorkspaceInfo,
 } from './types'
-import { detectUpdateMethod } from './update'
+import {
+  detectUpdateMethod,
+  MISE_UPDATE_DOCS,
+  parseSelfUpdateInstructions,
+  type SelfUpdateInstructions,
+} from './update'
 import { WorkspaceService } from './workspace'
 
 export class WorkspaceBinaryNotApprovedError extends Error {
@@ -368,7 +373,7 @@ export class RuntimeState {
   async updateInfo(workspace: WorkspaceInfo | null): Promise<MiseUpdateInfo> {
     const binary = this.binaryInfo(workspace)
     if (!binary.found || !binary.path) {
-      return { selfUpdateAvailable: false, manager: 'unknown', label: 'How to update mise', helpUrl: 'https://mise.jdx.dev/cli/self-update.html' }
+      return { selfUpdateAvailable: false, manager: 'unknown', label: 'How to update mise', helpUrl: MISE_UPDATE_DOCS }
     }
     let selfUpdateAvailable: boolean | undefined
     try {
@@ -385,13 +390,26 @@ export class RuntimeState {
       const disabled = await this.selfUpdateDisabledBySentinel(binary.path)
       selfUpdateAvailable = disabled === undefined ? true : !disabled
     }
+    let instructions: SelfUpdateInstructions = {}
+    if (!selfUpdateAvailable) {
+      try {
+        const doctor = await this.execMise(workspace, ['doctor'], {
+          setMiseEnv: false,
+          ttlSeconds: 5,
+          allowFailure: true,
+        })
+        instructions = parseSelfUpdateInstructions(doctor.stdout)
+      } catch {
+        // older mise or unreadable doctor output: fall back to path detection
+      }
+    }
     let canonical = binary.path
     try {
       canonical = await realpath(binary.path)
     } catch {
       canonical = path.resolve(binary.path)
     }
-    return detectUpdateMethod(canonical, selfUpdateAvailable)
+    return detectUpdateMethod(canonical, selfUpdateAvailable, process.platform, instructions)
   }
 
   async supports(workspace: WorkspaceInfo | null, minimum: readonly [number, number, number]): Promise<boolean> {

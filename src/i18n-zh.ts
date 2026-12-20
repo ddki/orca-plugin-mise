@@ -81,6 +81,8 @@ export const ZH: Record<string, string> = {
   "Update with Homebrew": "用 Homebrew 更新",
   "Update with Scoop": "用 Scoop 更新",
   "Update with Chocolatey": "用 Chocolatey 更新",
+  "Update with package manager": "用包管理器更新",
+  "Update with {manager}": "用 {manager} 更新",
   "How to update mise": "如何更新 mise",
   "mise cannot self-update here. Update it with your package manager (see {url}).": "此处无法自更新 mise。请使用包管理器更新（参见 {url}）。",
   "Changelog": "更新日志",

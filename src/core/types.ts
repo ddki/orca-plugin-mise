@@ -71,10 +71,14 @@ export type MiseVersionInfo = {
 
 export type MiseUpdateInfo = {
   selfUpdateAvailable: boolean
-  manager: 'self' | 'winget' | 'homebrew' | 'scoop' | 'chocolatey' | 'unknown'
+  manager: 'self' | 'winget' | 'homebrew' | 'scoop' | 'chocolatey' | 'package-manager' | 'unknown'
   packageId?: string
   /** argv for the updater: mise is prepended for self-update, otherwise the package manager binary. */
   command?: string[]
+  /** Raw shell command instructions shipped by the packager (for example apt/dnf). */
+  commandText?: string
+  /** Full packager instructions from `mise doctor` (shown as context in the future). */
+  instructions?: string
   label?: string
   helpUrl: string
 }

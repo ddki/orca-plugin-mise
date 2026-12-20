@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.0.2
+
+- Do not assume WinGet for package-manager installs: read the packager's own
+  `self_update_instructions` from `mise doctor` (WinGet, apt, dnf, COPR and
+  packagers shipping an instructions file), keep path detection for Homebrew,
+  Scoop and Chocolatey, and fall back to mise's update docs when unknown.
+- Only stop mise MCP processes before updating on Windows, where they lock the
+  executable.
+
 ## 1.0.1
 
 - Fix the mise update button for package-manager installations: detect

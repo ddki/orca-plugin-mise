@@ -34,10 +34,13 @@
 - 可在面板 **设置 → 界面语言** 中切换，或修改插件设置 `language`（`auto`、`en`、`zh-CN`）。
 - 面板、状态栏、通知和命令返回消息均已本地化；Orca 命令面板标题与插件清单中的设置标题
   属于静态清单文本，保持英文。
-- **感知包管理器的 mise 更新**：通过 `mise doctor --json` 判断能否自更新。若 mise 由
-  WinGet、Homebrew、Scoop 或 Chocolatey 管理，更新按钮会改用对应的包管理器命令
-  （例如 `winget upgrade jdx.mise`），而不是会报错的 `mise self-update`；其他包管理器
-  会打开 mise 官方更新文档。更新前会先停止占用可执行文件的 mise MCP 服务进程。
+- **感知包管理器的 mise 更新**：通过 `mise doctor --json` 判断能否自更新。不能自更新时
+  优先读取 `mise doctor` 中打包方提供的 `self_update_instructions`，因此 WinGet、apt、
+  dnf、COPR 以及自带更新说明文件的发行版都会执行其准确的更新命令（如
+  `winget upgrade jdx.mise` 或 `sudo apt update && sudo apt install --only-upgrade mise`）。
+  同时通过可执行文件路径识别 Homebrew、Scoop、Chocolatey；无法识别的安装方式只打开
+  mise 官方更新文档，不会猜测命令。Windows 上更新前会停止占用可执行文件的 mise MCP
+  服务进程。
 
 ## 安装与开发
 

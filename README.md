@@ -92,10 +92,13 @@ running/failed daemon counts.
   command-palette titles and manifest setting titles are static manifest data, so those
   remain in English; all runtime UI and messages follow the language setting.
 - **Package-manager-aware mise updates.** `mise doctor --json` decides whether mise can
-  self-update. When it is managed by WinGet, Homebrew, Scoop or Chocolatey, the update
-  button runs that package manager (for example `winget upgrade jdx.mise`) instead of
-  the failing `mise self-update`; other managers get a link to mise's update docs.
-  Mise MCP server processes are stopped first so WinGet can replace the locked binary.
+  self-update. When it cannot, the plugin reads the packager's own instructions from
+  `mise doctor` (`self_update_instructions`), so WinGet, apt, dnf, COPR and any packager
+  that ships an instructions file run their exact update command (for example
+  `winget upgrade jdx.mise` or `sudo apt update && sudo apt install --only-upgrade mise`).
+  Homebrew, Scoop and Chocolatey are also recognized from the binary path, and anything
+  unknown opens mise's update documentation instead of guessing. On Windows, locking mise
+  MCP server processes are stopped first so the package manager can replace the binary.
 
 ## Commands
 

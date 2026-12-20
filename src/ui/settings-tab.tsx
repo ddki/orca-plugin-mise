@@ -392,7 +392,7 @@ export default function SettingsTab() {
   }))
   const version = data?.version ?? dashboardData?.version
   const updateInfo = data?.update ?? dashboardData?.update
-  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length)
+  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length || updateInfo?.commandText)
   const selectedSetting = settings.find((setting) => setting.key === read(settingsEditKey))
   const busy = read(settingActionLoading)
   return (

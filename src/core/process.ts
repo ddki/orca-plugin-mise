@@ -246,20 +246,17 @@ function commonMiseLocations(): string[] {
  */
 export async function stopMiseMcpServers(): Promise<number> {
   try {
-    if (isWindows()) {
-      const script = [
-        "$ids = @()",
-        "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'mise.exe' -and $_.CommandLine -match '\\bmcp\\b' } | ForEach-Object { $ids += $_.ProcessId; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
-        "$ids -join ','",
-      ].join('; ')
-      const { stdout } = await runProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
-        timeoutMs: 8000,
-        allowFailure: true,
-      })
-      return stdout.split(/[,\s]+/).filter((entry) => /^\d+$/.test(entry)).length
-    }
-    const result = await runProcess('pkill', ['-f', 'mise mcp'], { timeoutMs: 5000, allowFailure: true })
-    return result.code === 0 ? 1 : 0
+    if (!isWindows()) return 0
+    const script = [
+      "$ids = @()",
+      "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'mise.exe' -and $_.CommandLine -match '\\bmcp\\b' } | ForEach-Object { $ids += $_.ProcessId; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+      "$ids -join ','",
+    ].join('; ')
+    const { stdout } = await runProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+      timeoutMs: 8000,
+      allowFailure: true,
+    })
+    return stdout.split(/[,\s]+/).filter((entry) => /^\d+$/.test(entry)).length
   } catch {
     return 0
   }
