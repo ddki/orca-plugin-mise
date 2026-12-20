@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.0.1
+
+- Fix the mise update button for package-manager installations: detect
+  `self_update_available` from `mise doctor --json` and run the matching updater
+  (`winget upgrade <id>`, `brew upgrade mise`, `scoop update mise`,
+  `choco upgrade mise -y`) or open mise's update docs instead of running the failing
+  `mise self-update -y`.
+- Stop `mise mcp` server processes before updating so WinGet can replace the locked
+  executable; find mise inside `WinGet\Packages` when Orca has a stale PATH.
+
 ## 1.0.0
 
 - Initial Orca port of hverlin/mise-vscode 1.32.0.

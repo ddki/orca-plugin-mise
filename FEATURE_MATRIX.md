@@ -108,6 +108,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | Approval for a mise binary inside the workspace (content-hash bound) | ✅ panel approval, storage-backed |
 | Logs output | ✅ plugin logs in Settings + `mise.openLogs` command |
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |
+| Package-manager-aware mise updates | ✅ detects self-update vs WinGet/Homebrew/Scoop/Chocolatey via `mise doctor --json`; runs the right update command or opens docs; stops locking mise MCP servers |
 | Internationalization | ✅ English + Simplified Chinese (简体中文); default auto matches Orca/computer language; worker notifications/messages follow the same setting; switchable in Settings tab or `language` setting |
 
 ## VS Code extension configuration + snippets + MCP

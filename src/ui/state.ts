@@ -25,6 +25,7 @@ import type {
   MiseToolInfo,
   MiseToolUpdate,
   MiseVersionInfo,
+  MiseUpdateInfo,
   RegistryEntry,
   TaskCacheInfo,
   TaskGraphNode,
@@ -161,6 +162,7 @@ export const projectChecksError = atom<string | null>(null)
 export const settingsData = atom<{
   settings: MiseSettingView[]
   version?: MiseVersionInfo
+  update?: MiseUpdateInfo
   dirs?: Record<string, string | undefined>
   logs: LogLine[]
   features: Record<string, boolean>

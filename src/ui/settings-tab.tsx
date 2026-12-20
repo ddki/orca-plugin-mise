@@ -135,7 +135,12 @@ async function runSelfUpdate(): Promise<void> {
   try {
     await action(async () => {
       const result = await request('mise.settings.selfUpdate', { workspaceId: currentWorkspaceId() })
-      setNotice(result.message, 'success')
+      if (result.terminalId) {
+        setNotice(result.message, 'success')
+      } else {
+        setNotice(result.message, 'warning')
+        if (result.helpUrl) await openExternal(result.helpUrl)
+      }
     })
   } finally {
     set(settingActionLoading, null)
@@ -386,6 +391,8 @@ export default function SettingsTab() {
     },
   }))
   const version = data?.version ?? dashboardData?.version
+  const updateInfo = data?.update ?? dashboardData?.update
+  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length)
   const selectedSetting = settings.find((setting) => setting.key === read(settingsEditKey))
   const busy = read(settingActionLoading)
   return (
@@ -440,9 +447,15 @@ export default function SettingsTab() {
               Current version: {version.current}. Self-updating runs `mise self-update -y` in a terminal.
             </Text>
             <Row gap="xs" wrap>
-              <Button size="sm" icon="download" onPress={() => void runSelfUpdate()} disabled={busy !== null}>
-                Update mise
-              </Button>
+              {canUpdate ? (
+                <Button size="sm" icon="download" onPress={() => void runSelfUpdate()} disabled={busy !== null}>
+                  {tr(updateInfo?.label ?? 'Update mise')}
+                </Button>
+              ) : (
+                <Button size="sm" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')} disabled={busy !== null}>
+                  {tr('How to update mise')}
+                </Button>
+              )}
               <Button size="sm" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
                 Changelog
               </Button>

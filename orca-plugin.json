@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "mise",
   "name": "mise",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "mise (mise-en-place) and pitchfork support for Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers.",
   "author": {
     "name": "mise plugin contributors",

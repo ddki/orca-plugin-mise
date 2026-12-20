@@ -20,6 +20,7 @@ import type {
   MiseToolInfo,
   MiseToolUpdate,
   MiseVersionInfo,
+  MiseUpdateInfo,
   ProjectEntryView,
   RegistryEntry,
   TaskCacheInfo,
@@ -300,6 +301,7 @@ declare module 'orca' {
       output: {
         settings: MiseSettingView[]
         version?: MiseVersionInfo
+        update?: MiseUpdateInfo
         dirs?: Record<string, string | undefined>
         logs: LogLine[]
         features: Record<string, boolean>
@@ -332,7 +334,7 @@ declare module 'orca' {
     }
     'mise.settings.selfUpdate': {
       input: { workspaceId?: string }
-      output: { terminalId?: string; command: string; message: string }
+      output: { terminalId?: string; command: string; message: string; helpUrl?: string }
     }
     'mise.extensions.configure': {
       input: { workspaceId?: string; write?: boolean; extensionId?: string }

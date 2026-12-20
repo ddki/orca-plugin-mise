@@ -74,7 +74,12 @@ export function setup(ctx: PanelContext): void {
 async function selfUpdate(): Promise<void> {
   await action(async () => {
     const result = await request('mise.settings.selfUpdate', { workspaceId: currentWorkspaceId() })
-    setNotice(result.message, 'success')
+    if (result.terminalId) {
+      setNotice(result.message, 'success')
+    } else {
+      setNotice(result.message, 'warning')
+      if (result.helpUrl) await openExternal(result.helpUrl)
+    }
   })
 }
 
@@ -118,6 +123,8 @@ export default function Panel() {
     label: `${workspace.name}${workspace.branch ? ` (${workspace.branch})` : ''}${workspace.local ? '' : ` · ${workspace.hostId ?? 'remote'}`}`,
   }))
   const version = data?.version
+  const updateInfo = data?.update
+  const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length)
   const showUpdate = Boolean(version?.newVersionAvailable && version.latest && data?.ignoredVersion !== version.latest)
   return (
     <Stack gap="md">
@@ -210,9 +217,15 @@ export default function Panel() {
           <Stack gap="xs">
             <Text size="sm">Current version: {version.current}.</Text>
             <Row gap="xs" wrap>
-              <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
-                Update mise
-              </Button>
+              {canUpdate ? (
+                <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
+                  {tr(updateInfo?.label ?? 'Update mise')}
+                </Button>
+              ) : (
+                <Button size="xs" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')}>
+                  {tr('How to update mise')}
+                </Button>
+              )}
               <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
                 Changelog
               </Button>

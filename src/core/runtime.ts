@@ -1,5 +1,6 @@
 import os from 'node:os'
 import path from 'node:path'
+import { realpath } from 'node:fs/promises'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import {
   ExecError,
@@ -26,9 +27,11 @@ import type {
   LogLine,
   MiseBinaryInfo,
   MiseConfig,
+  MiseUpdateInfo,
   MiseVersionInfo,
   WorkspaceInfo,
 } from './types'
+import { detectUpdateMethod } from './update'
 import { WorkspaceService } from './workspace'
 
 export class WorkspaceBinaryNotApprovedError extends Error {
@@ -333,6 +336,62 @@ export class RuntimeState {
     } catch {
       return undefined
     }
+  }
+
+  private async selfUpdateDisabledBySentinel(binaryPath: string): Promise<boolean | undefined> {
+    try {
+      const canonical = await realpath(binaryPath)
+      const parent = path.dirname(canonical)
+      const grandParent = path.dirname(parent)
+      for (const candidate of [
+        path.join(grandParent, 'lib', '.disable-self-update'),
+        path.join(grandParent, 'lib', 'mise', '.disable-self-update'),
+      ]) {
+        try {
+          await realpath(candidate)
+          return true
+        } catch {
+          // sentinel not present
+        }
+      }
+      return false
+    } catch {
+      return undefined
+    }
+  }
+
+  /**
+   * Whether this mise can self-update and, when it cannot, the package
+   * manager command that updates it (WinGet, Homebrew, Scoop, Chocolatey) or
+   * the upstream instructions.
+   */
+  async updateInfo(workspace: WorkspaceInfo | null): Promise<MiseUpdateInfo> {
+    const binary = this.binaryInfo(workspace)
+    if (!binary.found || !binary.path) {
+      return { selfUpdateAvailable: false, manager: 'unknown', label: 'How to update mise', helpUrl: 'https://mise.jdx.dev/cli/self-update.html' }
+    }
+    let selfUpdateAvailable: boolean | undefined
+    try {
+      const doctor = await this.execMiseJson<{ self_update_available?: boolean }>(workspace, ['doctor', '--json'], {
+        setMiseEnv: false,
+        ttlSeconds: 5,
+        allowFailure: true,
+      })
+      if (typeof doctor?.self_update_available === 'boolean') selfUpdateAvailable = doctor.self_update_available
+    } catch {
+      // older mise or unreadable config: fall back to the sentinel check below
+    }
+    if (selfUpdateAvailable === undefined) {
+      const disabled = await this.selfUpdateDisabledBySentinel(binary.path)
+      selfUpdateAvailable = disabled === undefined ? true : !disabled
+    }
+    let canonical = binary.path
+    try {
+      canonical = await realpath(binary.path)
+    } catch {
+      canonical = path.resolve(binary.path)
+    }
+    return detectUpdateMethod(canonical, selfUpdateAvailable)
   }
 
   async supports(workspace: WorkspaceInfo | null, minimum: readonly [number, number, number]): Promise<boolean> {

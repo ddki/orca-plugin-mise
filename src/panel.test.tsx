@@ -102,3 +102,61 @@ test('an explicit English language setting overrides a Chinese computer locale',
   assert.ok(!tree.includes('添加工具'))
   await view.unmount()
 })
+
+test('offers the package manager update command instead of failing mise self-update', async () => {
+  const updateDashboard: DashboardData = {
+    ...dashboardData,
+    version: { current: '2026.10.21', latest: '2026.12.13', newVersionAvailable: true },
+    update: {
+      selfUpdateAvailable: false,
+      manager: 'winget',
+      packageId: 'jdx.mise',
+      command: ['winget', 'upgrade', 'jdx.mise'],
+      label: 'Update with winget',
+      helpUrl: 'https://mise.jdx.dev/cli/self-update.html',
+    },
+  }
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.dashboard': updateDashboard,
+      'mise.settings.selfUpdate': { terminalId: 'term-update', command: 'winget upgrade jdx.mise', message: 'Running: winget upgrade jdx.mise' },
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  const tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Update with winget'))
+  assert.ok(!tree.includes('>Update mise<'))
+  await view.press({ text: 'Update with winget' })
+  assert.ok(host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.settings.selfUpdate')))
+  assert.ok(JSON.stringify(view.tree()).includes('winget upgrade jdx.mise'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('shows update documentation when no package manager is known', async () => {
+  const updateDashboard: DashboardData = {
+    ...dashboardData,
+    version: { current: '2026.10.21', latest: '2026.12.13', newVersionAvailable: true },
+    update: {
+      selfUpdateAvailable: false,
+      manager: 'unknown',
+      label: 'How to update mise',
+      helpUrl: 'https://mise.jdx.dev/cli/self-update.html',
+    },
+  }
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.dashboard': updateDashboard,
+    },
+  })
+  const view = await mount(panel, { host, locale: 'zh-CN' })
+  await view.settled()
+  const tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('如何更新 mise'))
+  assert.ok(!tree.includes('用 winget 更新'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

@@ -9,7 +9,7 @@ import { DaemonsService, groupDaemons, isDaemonActive, isDaemonFailed, newlyFail
 import { configFileCandidates, explainConfigProblems, findMisercFiles, findUnparsedConfigs } from './core/diagnostics'
 import { EnvService } from './core/env'
 import { configureExtensions } from './core/extensions'
-import { formatCommand, isWindows } from './core/process'
+import { formatCommand, isWindows, stopMiseMcpServers } from './core/process'
 import { ProjectsService } from './core/projects'
 import {
   RuntimeState,
@@ -151,6 +151,38 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
   }
 
+  async function runUpdateInTerminal(workspace: WorkspaceInfo): Promise<{
+    terminalId?: string
+    command: string
+    message: string
+    helpUrl?: string
+  }> {
+    const update = await runtime.updateInfo(workspace).catch(() => undefined)
+    const stopped = await stopMiseMcpServers().catch(() => 0)
+    if (stopped > 0) runtime.log('info', `Stopped ${stopped} mise MCP server process(es) so the update can replace the binary`)
+    if (!update || update.selfUpdateAvailable) {
+      const handle = await runInTerminal(workspace, 'mise self-update', update?.command ?? ['self-update', '-y'])
+      runtime.invalidate()
+      return { terminalId: handle.terminalId, command: handle.command, message: handle.message }
+    }
+    if (update.command?.length) {
+      const [program, ...args] = update.command
+      const command = formatCommand(program as string, args)
+      const handle = await openTerminal(runtime.orca, workspace, update.label ?? 'Update mise', command)
+      runtime.invalidate()
+      return {
+        terminalId: handle.terminalId,
+        command: handle.command,
+        message: runtime.t('Running: {command}', { command: handle.command }),
+      }
+    }
+    return {
+      command: '',
+      message: runtime.t('mise cannot self-update here. Update it with your package manager (see {url}).', { url: update.helpUrl }),
+      helpUrl: update.helpUrl,
+    }
+  }
+
   // --- dashboard -----------------------------------------------------------
 
   async function buildDashboard(workspaceId?: string): Promise<DashboardData> {
@@ -207,6 +239,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     result.problems.untrustedConfigs = untrusted
     try {
       result.version = await runtime.version(workspace)
+      if (result.version.newVersionAvailable) {
+        result.update = await runtime.updateInfo(workspace).catch(() => undefined)
+      }
     } catch (error) {
       result.mise.error = errorMessage(error)
     }
@@ -427,6 +462,15 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const { workspace, root } = await workspaceAndRoot(input.workspaceId)
     if (!workspace) throw new Error('No workspace is focused')
     const action = input.action as ToolAction
+    if (action === 'selfUpdate') {
+      const updated = await runUpdateInTerminal(workspace)
+      return {
+        ok: Boolean(updated.terminalId),
+        terminalId: updated.terminalId,
+        command: updated.command,
+        message: updated.message,
+      }
+    }
     const supportsNoPrune = await runtime.supports(workspace, MIN_MISE_VERSION_FOR_UPGRADE_NO_PRUNE)
     const args = tools.buildActionArgs(action, input, root, runtime.settings.boolean('keepReplacedVersionOnUpgrade'), supportsNoPrune)
     if (action === 'fmt') {
@@ -672,6 +716,9 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const version = workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval
       ? await runtime.version(workspace).catch(() => undefined)
       : undefined
+    const update = workspace && version?.newVersionAvailable
+      ? await runtime.updateInfo(workspace).catch(() => undefined)
+      : undefined
     const dirs = workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval
       ? await runtime.miseDirs(workspace).catch(() => undefined)
       : undefined
@@ -698,7 +745,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         features[name] = await runtime.supports(workspace, minimum)
       }
     }
-    return { settings, version, dirs, logs: runtime.logs.slice(-200), features }
+    return { settings, version, update, dirs, logs: runtime.logs.slice(-200), features }
   })
 
   register('mise.settings.edit', async ({ workspaceId, key, value, file }) => {
@@ -755,9 +802,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   register('mise.settings.selfUpdate', async ({ workspaceId }) => {
     const { workspace } = await workspaceAndRoot(workspaceId)
     if (!workspace) throw new Error('No workspace is focused')
-    const handle = await runInTerminal(workspace, 'mise self-update', ['self-update', '-y'])
-    runtime.invalidate()
-    return { terminalId: handle.terminalId, command: handle.command, message: handle.message }
+    return runUpdateInTerminal(workspace)
   })
 
   register('mise.extensions.configure', async ({ workspaceId, write, extensionId }) => {

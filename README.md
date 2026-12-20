@@ -91,6 +91,11 @@ running/failed daemon counts.
   setting (`auto`, `en`, `zh-CN`). Unknown locales fall back to English. Orca's own
   command-palette titles and manifest setting titles are static manifest data, so those
   remain in English; all runtime UI and messages follow the language setting.
+- **Package-manager-aware mise updates.** `mise doctor --json` decides whether mise can
+  self-update. When it is managed by WinGet, Homebrew, Scoop or Chocolatey, the update
+  button runs that package manager (for example `winget upgrade jdx.mise`) instead of
+  the failing `mise self-update`; other managers get a link to mise's update docs.
+  Mise MCP server processes are stopped first so WinGet can replace the locked binary.
 
 ## Commands
 

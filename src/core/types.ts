@@ -69,6 +69,16 @@ export type MiseVersionInfo = {
   raw?: { version?: string; latest?: string | null; os?: string; arch?: string; build_time?: string }
 }
 
+export type MiseUpdateInfo = {
+  selfUpdateAvailable: boolean
+  manager: 'self' | 'winget' | 'homebrew' | 'scoop' | 'chocolatey' | 'unknown'
+  packageId?: string
+  /** argv for the updater: mise is prepended for self-update, otherwise the package manager binary. */
+  command?: string[]
+  label?: string
+  helpUrl: string
+}
+
 export type MiseConfig = {
   dirs: {
     data?: string
@@ -481,6 +491,7 @@ export type DashboardData = {
   workspaces: WorkspaceInfo[]
   mise: MiseBinaryInfo
   version?: MiseVersionInfo
+  update?: MiseUpdateInfo
   counts: {
     tools: number
     missingTools: number

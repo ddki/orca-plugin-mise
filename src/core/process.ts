@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { accessSync, constants, existsSync, readFileSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
@@ -223,7 +223,46 @@ function commonMiseLocations(): string[] {
     '/usr/bin/mise',
     '/home/linuxbrew/.linuxbrew/bin/mise',
   ]
+  // Newer WinGet installs can point PATH directly at the package directory
+  // instead of a Links shim; find that binary even when the Orca process has a
+  // stale PATH from before the update.
+  try {
+    const packages = path.join(localAppData, 'Microsoft', 'WinGet', 'Packages')
+    for (const entry of readdirSync(packages)) {
+      if (entry.toLowerCase().startsWith('jdx.mise_')) {
+        locations.unshift(path.join(packages, entry, 'mise', 'bin', 'mise.exe'))
+      }
+    }
+  } catch {
+    // no WinGet packages directory
+  }
   return locations
+}
+
+/**
+ * `mise mcp` servers keep mise.exe open on Windows, which makes package
+ * manager updates fail with "Access is denied". Stop only those MCP processes
+ * before updating; mise commands and daemons are left alone.
+ */
+export async function stopMiseMcpServers(): Promise<number> {
+  try {
+    if (isWindows()) {
+      const script = [
+        "$ids = @()",
+        "Get-CimInstance Win32_Process | Where-Object { $_.Name -eq 'mise.exe' -and $_.CommandLine -match '\\bmcp\\b' } | ForEach-Object { $ids += $_.ProcessId; Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+        "$ids -join ','",
+      ].join('; ')
+      const { stdout } = await runProcess('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', script], {
+        timeoutMs: 8000,
+        allowFailure: true,
+      })
+      return stdout.split(/[,\s]+/).filter((entry) => /^\d+$/.test(entry)).length
+    }
+    const result = await runProcess('pkill', ['-f', 'mise mcp'], { timeoutMs: 5000, allowFailure: true })
+    return result.code === 0 ? 1 : 0
+  } catch {
+    return 0
+  }
 }
 
 export function findMiseBinary(
