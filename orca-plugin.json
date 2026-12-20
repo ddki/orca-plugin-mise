@@ -1,0 +1,516 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "mise",
+  "name": "mise",
+  "version": "1.0.0",
+  "description": "mise (mise-en-place) and pitchfork support for Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers.",
+  "author": {
+    "name": "mise plugin contributors",
+    "url": "https://github.com/hverlin/mise-vscode"
+  },
+  "license": "MIT",
+  "homepage": "https://hverlin.github.io/mise-vscode/",
+  "repository": "https://github.com/hverlin/mise-vscode",
+  "icon": "assets/icon.png",
+  "engines": {
+    "orca": ">=1.4.276"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "contributes": {
+    "panels": [
+      {
+        "id": "mise",
+        "title": "mise",
+        "icon": "package",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
+    "commands": [
+      { "id": "mise.refreshEntry", "title": "Mise: Reload configuration (internal)" },
+      { "id": "mise.reloadConfiguration", "title": "Mise: Reload configuration" },
+      { "id": "mise.openMenu", "title": "Mise: Open Menu" },
+      { "id": "mise.reviewWorkspaceBinary", "title": "Mise: Review the workspace mise binary" },
+      { "id": "mise.reviewUntrustedConfig", "title": "Mise: Review the untrusted config file" },
+      { "id": "mise.toggleTrustOwnEditsInParanoidMode", "title": "Mise: Toggle trusting own edits in paranoid mode" },
+      { "id": "mise.revokeWorkspaceBinaryApprovals", "title": "Mise: Revoke approved workspace mise binaries" },
+      { "id": "mise.openMissingToolsMenu", "title": "Mise: Open Missing Tools Menu" },
+      { "id": "mise.openToolRepository", "title": "Mise: Open Tool Repository" },
+      { "id": "mise.selectWorkspaceFolder", "title": "Mise: Select Workspace Folder" },
+      { "id": "mise.runTask", "title": "Mise: Run task" },
+      { "id": "mise.runAffectedTasks", "title": "Mise: Run affected tasks" },
+      { "id": "mise.searchTasks", "title": "Mise: Search tasks" },
+      { "id": "mise.watchTask", "title": "Mise: Run Task in Watch Mode" },
+      { "id": "mise.runTaskWithoutCache", "title": "Mise: Run task without its output cache" },
+      { "id": "mise.forceRunTask", "title": "Mise: Force run task" },
+      { "id": "mise.explainTaskCache", "title": "Mise: Explain task cache key" },
+      { "id": "mise.clearTaskCache", "title": "Mise: Clear task output cache" },
+      { "id": "mise.showTaskCacheMenu", "title": "Mise: Task output cache" },
+      { "id": "mise.runLock", "title": "Mise: Run mise lock" },
+      { "id": "mise.createFileTask", "title": "Mise: Create File Task" },
+      { "id": "mise.createTomlTask", "title": "Mise: Create Toml Task" },
+      { "id": "mise.createTomlTaskTopMenu", "title": "Mise: Create Toml Task" },
+      { "id": "mise.groupTasksByProject", "title": "Mise: Group Tasks by Project" },
+      { "id": "mise.groupTasksBySource", "title": "Mise: Group Tasks by Source File" },
+      { "id": "mise.showHiddenTasks", "title": "Mise: Show Hidden Tasks" },
+      { "id": "mise.hideHiddenTasks", "title": "Mise: Hide Hidden Tasks" },
+      { "id": "mise.openToolDefinition", "title": "Mise: Open Tool Definition" },
+      { "id": "mise.openTaskDefinition", "title": "Mise: Open Task Definition" },
+      { "id": "mise.openEnvVariableDefinition", "title": "Mise: Find Environment Variable Definition" },
+      { "id": "mise.openFile", "title": "Mise: Open File" },
+      { "id": "mise.removeTool", "title": "Mise: Remove Tool" },
+      { "id": "mise.copyToolInstallPath", "title": "Mise: Copy Tool Install Path" },
+      { "id": "mise.copyToolBinPaths", "title": "Mise: Copy Tool Bin Paths" },
+      { "id": "mise.copyEnvVariableName", "title": "Mise: Copy Environment Variable Name" },
+      { "id": "mise.copyEnvVariableValue", "title": "Mise: Copy Environment Variable Value" },
+      { "id": "mise.installTool", "title": "Mise: Install Tool" },
+      { "id": "mise.installAll", "title": "Mise: Run mise install" },
+      { "id": "mise.useTool", "title": "Mise: Run mise use" },
+      { "id": "mise.useToolTopMenu", "title": "Mise: Use Tool" },
+      { "id": "mise.configureSdkPath", "title": "Mise: Configure extension sdk path..." },
+      { "id": "mise.configureAllSdkPaths", "title": "Mise: Configure all extension sdk paths" },
+      { "id": "mise.openExtensionSettings", "title": "Mise: Open extension settings" },
+      { "id": "mise.openLogs", "title": "Mise: Show extension logs" },
+      { "id": "mise.listAllTools", "title": "Mise: List all Tools" },
+      { "id": "mise.showSettings", "title": "Mise: Show mise settings" },
+      { "id": "mise.showProjects", "title": "Mise: Show mise projects" },
+      { "id": "mise.visualizeTasksDeps", "title": "Mise: Visualize Tasks Dependencies" },
+      { "id": "mise.setEnvVariable", "title": "Mise: Set Environment Variable" },
+      { "id": "mise.fmt", "title": "Mise: Run mise fmt" },
+      { "id": "mise.editSetting", "title": "Mise: Edit Setting" },
+      { "id": "mise.showAllEnvVarValues", "title": "Mise: Show All Environment Variable Values" },
+      { "id": "mise.hideAllEnvVarValues", "title": "Mise: Hide All Environment Variable Values" },
+      { "id": "mise.showEnvVariableValue", "title": "Mise: Show Environment Variable Value" },
+      { "id": "mise.hideEnvVariableValue", "title": "Mise: Hide Environment Variable Value" },
+      { "id": "mise.displayPath", "title": "Mise: Display PATH variable" },
+      { "id": "mise.doctor", "title": "Mise: Run mise doctor" },
+      { "id": "mise.runProjectChecks", "title": "Mise: Run project checks" },
+      { "id": "mise.runBootstrap", "title": "Mise: Run mise bootstrap" },
+      { "id": "mise.runBootstrapDryRun", "title": "Mise: Run mise bootstrap (dry run)" },
+      { "id": "mise.runBootstrapPlan", "title": "Mise: Show mise bootstrap plan" },
+      { "id": "mise.showBootstrap", "title": "Mise: Show bootstrap status" },
+      { "id": "mise.openBootstrapEntryDefinition", "title": "Mise: Open Bootstrap Entry Definition" },
+      { "id": "mise.startDaemon", "title": "Mise: Start Daemon" },
+      { "id": "mise.stopDaemon", "title": "Mise: Stop Daemon" },
+      { "id": "mise.restartDaemon", "title": "Mise: Restart Daemon" },
+      { "id": "mise.showDaemonLogs", "title": "Mise: Show Daemon Logs" },
+      { "id": "mise.openDaemonUrl", "title": "Mise: Open Daemon in Browser" },
+      { "id": "mise.openDaemonDefinition", "title": "Mise: Open Daemon Definition" },
+      { "id": "mise.startAllDaemons", "title": "Mise: Start Project Daemons" },
+      { "id": "mise.stopAllDaemons", "title": "Mise: Stop Project Daemons" },
+      { "id": "mise.openPitchforkTui", "title": "Mise: Open pitchfork Dashboard" },
+      { "id": "mise.openPitchforkWebUi", "title": "Mise: Open pitchfork Web UI" },
+      { "id": "mise.startDaemonGroup", "title": "Mise: Start Daemon Group" },
+      { "id": "mise.stopDaemonGroup", "title": "Mise: Stop Daemon Group" },
+      { "id": "mise.restartDaemonGroup", "title": "Mise: Restart Daemon Group" },
+      { "id": "mise.revealDaemonData", "title": "Mise: Reveal Daemon Data" },
+      { "id": "mise.resetDaemonData", "title": "Mise: Reset Daemon Data..." },
+      { "id": "mise.enableDaemon", "title": "Mise: Enable Daemon" },
+      { "id": "mise.disableDaemon", "title": "Mise: Disable Daemon" }
+    ],
+    "statusBarItems": [
+      {
+        "id": "status",
+        "text": "mise",
+        "icon": "package",
+        "tooltip": "mise",
+        "command": "mise.openMenu"
+      },
+      {
+        "id": "daemons",
+        "text": "",
+        "icon": "database",
+        "tooltip": "mise daemons",
+        "command": "mise.openMenu"
+      }
+    ],
+    "mcpServers": [
+      {
+        "name": "mise",
+        "command": "mise",
+        "args": ["mcp"]
+      },
+      {
+        "name": "pitchfork",
+        "command": "pitchfork",
+        "args": ["mcp"]
+      }
+    ],
+    "syntaxes": [
+      {
+        "id": "tool-versions",
+        "title": "Tool Versions",
+        "scopeName": "source.tool-versions",
+        "path": "syntaxes/tool-versions.json",
+        "configuration": "syntaxes/tool-versions-language-configuration.json",
+        "filenames": [".tool-versions"]
+      },
+      {
+        "id": "mise-toml",
+        "title": "Mise TOML",
+        "scopeName": "source.mise.toml",
+        "path": "syntaxes/mise-toml.json",
+        "configuration": "syntaxes/toml-language-configuration.json",
+        "filenames": [
+          "mise.toml",
+          ".mise.toml",
+          "mise.local.toml",
+          ".mise.local.toml",
+          "mise.lock",
+          "mise.local.lock",
+          "mise.linux.toml",
+          "mise.macos.toml",
+          "mise.windows.toml",
+          "mise.dev.toml",
+          "mise.staging.toml",
+          "mise.test.toml",
+          "mise.prod.toml",
+          "mise.ci.toml",
+          "mise.override.toml",
+          "pitchfork.toml",
+          "pitchfork.local.toml"
+        ]
+      },
+      {
+        "id": "usage-kdl",
+        "title": "Usage KDL",
+        "scopeName": "source.usage.kdl",
+        "path": "syntaxes/usage-kdl.json",
+        "extensions": [".usage.kdl"]
+      }
+    ],
+    "events": [
+      { "on": "workspace.changed" },
+      { "on": "workspace.created" },
+      { "on": "workspace.removed" }
+    ],
+    "hooks": [
+      { "event": "agent.launch.before", "onError": "pass" },
+      { "event": "editor.save.before", "onError": "pass" }
+    ],
+    "settings": [
+      {
+        "key": "enable",
+        "title": "Enable mise extension",
+        "description": "Enable or disable the mise plugin. When off, the panel shows a notice and commands do nothing.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "language",
+        "title": "Language",
+        "description": "Language for the mise panel, notifications and command messages. Auto matches Orca's UI language, which by default matches your computer language. Supported: auto, en, zh-CN.",
+        "type": "string",
+        "default": "auto",
+        "enum": ["auto", "en", "zh-CN"],
+        "enumLabels": ["Auto (match Orca/computer language)", "English", "简体中文"]
+      },
+      {
+        "key": "binPath",
+        "title": "mise binary path",
+        "description": "Path to the mise binary. `mise` uses the binary on PATH; relative paths and ${workspaceFolder} resolve against the workspace. A binary inside the workspace must be approved in the panel before it runs.",
+        "type": "string",
+        "default": "mise"
+      },
+      {
+        "key": "skipWorkspaceBinaryApproval",
+        "title": "Skip workspace mise binary approval",
+        "description": "Run a mise binary located inside the workspace without asking for approval first. This turns off a security check; keep it off unless you use a committed launcher.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "miseEnv",
+        "title": "mise environment",
+        "description": "MISE_ENV value passed to mise commands (https://mise.jdx.dev/configuration/environments.html).",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "autoDetectMiseBinPath",
+        "title": "Auto-detect mise binary path",
+        "description": "Look in common install locations when `mise` is not found on PATH.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "checkForNewMiseVersion",
+        "title": "Check for new mise version",
+        "description": "Check whether a newer mise release is available and show an update banner in the panel and status bar.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "keepReplacedVersionOnUpgrade",
+        "title": "Keep replaced versions when upgrading tools",
+        "description": "Pass --no-prune to mise upgrade so replaced versions stay installed (requires mise 2026.8.1+).",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "showNotificationIfMissingTools",
+        "title": "Notify if tools are missing",
+        "description": "Show a notification when tools used by the workspace are not installed.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "resolveMonorepoProjectConfigs",
+        "title": "Resolve monorepo project configs",
+        "description": "Show tools and environment variables of each monorepo project. Spawns one mise process per project when configuration is loaded.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "affectedBase",
+        "title": "Affected tasks base revision",
+        "description": "Git revision used by Run affected tasks (mise run --affected-base), e.g. origin/main. Empty lets mise choose MISE_AFFECTED_BASE, CI metadata or HEAD~1.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "updateEnvAutomatically",
+        "title": "Update environment variables automatically",
+        "description": "Inject mise environment variables into agents Orca launches via the agent.launch.before hook. Uses cached `mise env --json` values.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "updateEnvAutomaticallyIncludePath",
+        "title": "Include PATH when updating environment variables",
+        "description": "Include the PATH variable when injecting mise environment variables or applying them to terminals.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "updateOpenTerminalsEnvAutomatically",
+        "title": "Update open terminal environments automatically",
+        "description": "Apply mise environment variables to open terminals when the workspace changes (the panel also has an Apply to open terminals button).",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "commandTTLCacheSeconds",
+        "title": "mise command cache TTL (seconds)",
+        "description": "How long read-only mise command results are cached in the worker before running mise again.",
+        "type": "number",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 600
+      },
+      {
+        "key": "automaticallyTrustMiseConfigFiles",
+        "title": "Automatically trust mise config files",
+        "description": "Trust mise config files when working in a workspace. In paranoid mode config files still need explicit trust.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "trustOwnEditsInParanoidMode",
+        "title": "Trust own edits in paranoid mode",
+        "description": "When Orca saves a mise config or env file, run `mise trust` for it again if paranoid mode requires it.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "enableTaskDiagnostics",
+        "title": "Enable task diagnostics",
+        "description": "Show problems from `mise tasks validate` in the panel and Settings diagnostics (requires mise 2025.11.4+).",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableConfigDiagnostics",
+        "title": "Enable config diagnostics",
+        "description": "Show unknown and deprecated config keys from `mise config explain` in the panel and Settings diagnostics (requires mise 2026.10.14+).",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "autoStartStopDaemons",
+        "title": "Start and stop daemons with the workspace",
+        "description": "Join the pitchfork session of each project while the workspace is open, starting and stopping daemons marked auto = [\"start\"] / [\"stop\"].",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "notifyDaemonFailures",
+        "title": "Notify daemon failures",
+        "description": "Show a desktop notification when a running daemon exits with an error.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showDaemonsInStatusBar",
+        "title": "Show daemons in the status bar",
+        "description": "Show how many project daemons run and how many failed in Orca's status bar.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "mcpServers",
+        "title": "MCP servers",
+        "description": "Which mise MCP servers this plugin advertises (one per line: mise, pitchfork). Orca registers the plugin's declared MCP servers; choose the agents and workspaces that receive them in Orca Settings → MCP servers.",
+        "type": "string",
+        "multiline": true,
+        "default": "mise\npitchfork",
+        "placeholder": "mise\npitchfork"
+      },
+      {
+        "key": "configureExtensionsAutomatically",
+        "title": "Configure VS Code extensions automatically",
+        "description": "Write supported VS Code extension paths into .vscode/settings.json for tools managed by mise. Kept for parity with mise-vscode; use the Settings tab or the Configure all extension sdk paths command to run it on demand.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "configureExtensionsAutomaticallyIgnoreList",
+        "title": "Extension auto-configuration ignore list",
+        "description": "One VS Code extension ID per line that should not be configured automatically.",
+        "type": "string",
+        "multiline": true,
+        "default": "biomejs.biome\noxc.oxc-vscode"
+      },
+      {
+        "key": "configureExtensionsAutomaticallyIncludeList",
+        "title": "Extension auto-configuration include list",
+        "description": "One VS Code extension ID per line to configure, or `all` for every supported extension except the ignore list.",
+        "type": "string",
+        "multiline": true,
+        "default": "all"
+      },
+      {
+        "key": "configureExtensionsUseShims",
+        "title": "Configure extensions to use shims",
+        "description": "Point extension settings at mise shims and run `mise reshim` before configuring extensions.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "configureExtensionsUseSymLinks",
+        "title": "Configure extensions to use symlinks",
+        "description": "Create symlinks to mise tools in the symlinks folder and point extension settings at them.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "configureExtensionsSymLinksFolder",
+        "title": "Symlinks folder",
+        "description": "Folder where tool symlinks are created (relative to the workspace or absolute), e.g. .vscode/mise-tools.",
+        "type": "string",
+        "default": ".vscode/mise-tools"
+      },
+      {
+        "key": "configureExtensionsIncludeGlobalTools",
+        "title": "Include global mise tools when auto-configuring extensions",
+        "description": "Include tools from the global mise config when writing VS Code extension settings. Disable to keep .vscode/settings.json project-only.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "customBinaryExtensions",
+        "title": "Custom binary extensions",
+        "description": "JSON array of custom binary extension configurations: extensionId, toolSources, vscodeSetting { key, subdirs, asArray }, optional binName, supportsShims, supportsSymlinks.",
+        "type": "string",
+        "multiline": true,
+        "default": "[]"
+      },
+      {
+        "key": "customFolderExtensions",
+        "title": "Custom folder extensions",
+        "description": "JSON array of custom folder extension configurations: extensionId, toolSources, vscodeSetting { key, subdirs }, folderName, optional sourceSubdirs and supportsSymlinks.",
+        "type": "string",
+        "multiline": true,
+        "default": "[]"
+      },
+      {
+        "key": "showCustomExtensionConfigWarnings",
+        "title": "Show custom extension config warnings",
+        "description": "Warn when a custom extension config's toolSources do not match any current tool.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showToolVersionsDecorations",
+        "title": "Show tool versions in editor",
+        "description": "VS Code editor decoration setting kept for parity. Orca's built-in editor has no plugin decoration API; tool versions are shown in the Tools tab.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showToolEnvVarsDecorations",
+        "title": "Show tool environment variable decorations in editor",
+        "description": "VS Code editor decoration setting kept for parity. Tool env vars appear in the Env tab.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "showOutdatedToolGutterDecorations",
+        "title": "Show outdated tool gutter decorations",
+        "description": "VS Code editor gutter setting kept for parity. Outdated tools are listed in the Tools tab and status bar.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableCodeLens",
+        "title": "Enable code lens",
+        "description": "VS Code code-lens setting kept for parity. Task, tool, lockfile and daemon actions live in the mise panel in Orca.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableBootstrapCodeLens",
+        "title": "Enable bootstrap code lens",
+        "description": "VS Code code-lens setting kept for parity. Bootstrap section status is shown in the Bootstrap tab.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableToolLinks",
+        "title": "Enable tool links",
+        "description": "VS Code document-link setting kept for parity; config files can be opened from the Projects and Tools tabs.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableTaskSymbolProvider",
+        "title": "Enable task symbol provider",
+        "description": "VS Code document-symbol setting kept for parity; the Tasks tab lists tasks, tools and templates.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "enableLanguageServer",
+        "title": "Enable mise language server (experimental)",
+        "description": "VS Code LSP setting kept for parity. Orca does not run plugin language servers; use the Tasks/Settings diagnostics and the mise syntax highlighting.",
+        "type": "boolean",
+        "default": false
+      },
+      {
+        "key": "teraAutoCompletion",
+        "title": "Enable Tera auto-completion",
+        "description": "VS Code completion setting kept for parity; syntax highlighting for mise TOML is provided.",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "enableSnippets",
+        "title": "Enable snippets",
+        "description": "VS Code snippet setting kept for parity; the Tasks tab's New task form provides TOML and file task templates.",
+        "type": "boolean",
+        "default": true
+      }
+    ]
+  },
+  "capabilities": [
+    { "kind": "workspace:read" },
+    { "kind": "workspace:write" },
+    { "kind": "terminal:send" },
+    { "kind": "notifications:show" },
+    { "kind": "storage:own" },
+    { "kind": "settings:own" }
+  ]
+}

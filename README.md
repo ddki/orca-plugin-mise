@@ -1,0 +1,170 @@
+# mise for Orca
+
+An [Orca](https://github.com/stablyai/orca) plugin that brings [mise](https://mise.jdx.dev/)
+(`mise-en-place`) and [pitchfork](https://pitchfork.jdx.dev/) to your editor: tools,
+tasks, environment variables, daemons, bootstrap status, projects, mise settings, VS Code
+extension SDK configuration, MCP servers and syntax highlighting.
+
+It is an Orca-native port of the [mise-vscode](https://github.com/hverlin/mise-vscode)
+extension (MIT). The [feature matrix](./FEATURE_MATRIX.md) maps every capability of the
+VS Code extension to what this plugin provides in Orca, and calls out the editor-only
+features that Orca's plugin API cannot expose.
+
+## Install and approve
+
+From this folder:
+
+```sh
+orca plugin validate .
+orca plugin dev load .
+```
+
+`orca plugin dev load .` prints an approval fingerprint; re-run with
+`--approve ap1-…` to grant the plugin its declared access:
+
+- run a trusted Node.js worker on the local machine (it invokes the local `mise` and
+  `pitchfork` CLIs);
+- read workspaces and terminals;
+- open and focus terminals, open editor tabs;
+- show desktop notifications;
+- store the plugin's own data and settings.
+
+The repository is also a normal Orca plugin folder: `orca plugin install <owner/repo>`
+works after publishing to GitHub.
+
+## What you get
+
+Open the **mise** panel from Orca's right-sidebar activity bar. It has seven tabs:
+
+| Tab | What it does |
+| --- | --- |
+| **Tools** | Current and global tools, lazy tools, tool details (backend, website, binaries, install path), registry search, remote versions, `mise use`, install, uninstall, upgrade, prune, outdated/bump checks and `mise.lock` status/update/bump/upgrade. |
+| **Tasks** | Tasks grouped by project or source, hidden tasks, search, task details and run script, usage-spec argument prompts (choices, defaults, help, flags), run/watch/force/no-cache, output cache entries, explain/clear cache, create TOML and file tasks, task templates, dependency graph and workspace project graph, task validation and affected tasks. |
+| **Env** | `mise env` variables with values shown or masked, source/tool/project, open definition, monorepo project variables, PATH viewer, add variables with `mise set`, apply env to open terminals, and a terminal running under `mise exec`. |
+| **Daemons** | mise `[daemons]`, `pitchfork.toml` daemons, groups, shared servers and global daemons; start/stop/restart, logs, open URL, reveal data path, reset preset data, enable/disable, pitchfork TUI and web UI. |
+| **Bootstrap** | `mise bootstrap status` sections (packages, repos, dotfiles, shell activation, OS defaults, launchd, systemd, login shell, secrets, accounts, files, services, firewall, compose), pending filter, plan, dry-run and run with confirmation. |
+| **Projects** | Projects grouped from loaded configs, `mise ls --all-sources`, idiomatic version files and scan folders; tools per project, config file list, open configs and `mise doctor project` checks. |
+| **Settings** | mise settings with source/description and `mise config set` editing, mise directories, `mise doctor`, `mise fmt`, version update banner, workspace binary approval, config/task diagnostics, plugin logs and VS Code-compatible extension SDK configuration. |
+
+The panel is backed by 49 typed worker requests and the same 80 commands as
+mise-vscode. The status bar shows the mise version, update/missing-binary warnings and
+running/failed daemon counts.
+
+## Orca-specific integration
+
+- **Local workspaces.** mise runs in the plugin's trusted worker on the local machine.
+  The panel lets you pick any workspace Orca lists locally; SSH/WSL-hosted workspaces are
+  shown but cannot run local mise commands.
+- **Environment recovery.** Orca withholds most of its own environment from plugin
+  workers. The worker recovers only `XDG_*` and `MISE_*` variables from the user/machine
+  environment (Windows registry, `/proc/<ppid>/environ` on Linux, `ps eww` on macOS) so
+  mise uses the same data/config/cache/state/trust directories as your shell.
+- **Automatic agent environment.** When `updateEnvAutomatically` is on, the plugin uses
+  the `agent.launch.before` hook to add cached `mise env --json` values to agent launches.
+- **Terminal environment.** `updateOpenTerminalsEnvAutomatically` applies env assignments
+  to open terminals when the workspace changes; the **Env** tab has an explicit **Apply
+  to open terminals** action. Other terminals opened by Orca itself cannot have their
+  environment changed by a plugin — run `mise activate`, or open a terminal from the Env
+  tab (`mise exec -- <shell>`).
+- **Config change reloads.** The worker watches mise config files, `.tool-versions`,
+  `.miserc*`, env files and file-task folders, and reloads panels/status on changes.
+- **Trust.** Config files are auto-trusted on load when `automaticallyTrustMiseConfigFiles`
+  is on and paranoid mode is off; otherwise the panel shows a **Trust config files**
+  banner. `editor.save.before` can re-trust your own saves in paranoid mode when
+  `trustOwnEditsInParanoidMode` is on.
+- **Workspace binary safety.** A `binPath` that resolves inside the workspace is never
+  executed until approved in the panel (unless `skipWorkspaceBinaryApproval` is on).
+  Approvals are bound to the binary's content hash.
+- **MCP servers.** The manifest contributes `mise mcp` and `pitchfork mcp` to Orca's
+  **Settings → MCP servers → From plugins**, where you choose the agents and workspaces
+  that get them. `mise mcp` exposes project environment values (secrets included) and can
+  run tasks, so enable it only for projects and agents you trust.
+- **Syntax highlighting.** The plugin contributes grammars for mise TOML files
+  (`mise.toml`, `.mise.toml`, `mise.local.toml`, env/platform variants, `mise.lock`,
+  `pitchfork.toml`), `.tool-versions` and `.usage.kdl`.
+- **Internationalization.** The panel, status bar, notifications and command messages
+  are localized in English and Simplified Chinese (简体中文). The default `language`
+  setting is `auto`: the panel follows Orca's UI language (which by default matches your
+  computer language) and passes that locale to the worker, so both stay in sync; the
+  worker falls back to the OS/process locale when the panel has not run yet. Change it
+  in the panel's **Settings → Interface language** selector or the plugin's `language`
+  setting (`auto`, `en`, `zh-CN`). Unknown locales fall back to English. Orca's own
+  command-palette titles and manifest setting titles are static manifest data, so those
+  remain in English; all runtime UI and messages follow the language setting.
+
+## Commands
+
+All 80 mise-vscode command palette entries are registered under their original names
+(`Mise: …`). Actions that need a picker or form live in the panel; commands accept
+arguments when called programmatically (for example through
+`orca plugin dev request` or a development script). For example:
+
+```sh
+orca plugin dev request . mise.tasks.run --data '{"name":"build","args":["--release"]}'
+orca plugin dev request . mise.tools.action --data '{"action":"use","tool":"node","version":"24"}'
+orca plugin dev request . mise.env.list --data '{"includeMonorepo":true}'
+```
+
+Because Orca's plugin host has no clipboard API, `Copy …` commands return the text
+(shown/captured by the caller) instead of writing the OS clipboard.
+
+## Settings
+
+All 42 mise-vscode settings are present under the plugin's settings in Orca with the same
+defaults, plus the plugin's own `language` setting (`auto`, `en`, `zh-CN`; default
+`auto`). Orca settings only support string/number/integer/boolean controls, so
+array/object settings use a multiline representation:
+
+- `configureExtensionsAutomaticallyIgnoreList` / `…IncludeList`: one extension ID per
+  line (or `all`).
+- `customBinaryExtensions` / `customFolderExtensions`: JSON array (same fields as
+  mise-vscode).
+- `mcpServers`: one server name per line.
+
+Settings that only affect VS Code's built-in editor (decorations, code lenses, document
+links, symbols, snippets, LSP, Tera completion) are kept for parity and documented as
+such; their Orca equivalents are the panel tabs, diagnostics, task forms and syntax
+grammars.
+
+## Development
+
+No build step: Orca transpiles `.ts`/`.tsx` on load.
+
+```sh
+npm install                 # TypeScript + Node types for typechecking only
+npx tsc -p .                # type-check worker, panel, tests
+orca plugin test .          # unit + worker + panel tests
+orca plugin check .         # render the panel scenarios
+orca plugin validate .      # strict manifest / file checks
+orca plugin dev watch .     # load this folder into Orca and stream logs/reloads
+```
+
+Source layout:
+
+- `src/worker.ts` — activation, requests, commands, events, hooks, status bar, polling,
+  file watcher.
+- `src/core/*` — mise CLI runtime, TOML reader, task/env/tool/daemon/bootstrap/project
+  services, VS Code extension configuration, diagnostics, terminal helpers.
+- `src/panel.tsx`, `src/ui/*` — components panel and tabs.
+- `src/protocol.ts` — typed panel ↔ worker contract.
+- `syntaxes/`, `assets/` — grammars and icon.
+
+### Adding a language
+
+Catalogs are plain TypeScript maps from the English source text (or a template with
+`{placeholders}`) to the translated text:
+
+1. Add the locale code to `Locale` and `SUPPORTED_LANGUAGES` in `src/i18n.ts`.
+2. Create `src/i18n-<locale>.ts` exporting the catalog, and merge it in `translate`,
+   `translateString`, and `translatePlural`.
+3. Add the locale to the `language` setting's `enum`/`enumLabels` in `orca-plugin.json`
+   and the selector list follows `SUPPORTED_LANGUAGES`.
+
+Unknown keys and unknown locales fall back to English, so a partial catalog is safe.
+
+## License and attribution
+
+MIT. Ported from [hverlin/mise-vscode](https://github.com/hverlin/mise-vscode) (MIT,
+Copyright 2025 Hugues Verlin). Syntax grammars include work from Tombi and
+[kdl-org/vscode-kdl](https://github.com/kdl-org/vscode-kdl); see
+[THIRD_PARTY_NOTICES.md](./THIRD_PARTY_NOTICES.md).

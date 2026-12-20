@@ -1,0 +1,18 @@
+{
+  "name": "orca-plugin-mise",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "mise (mise-en-place) and pitchfork support for Orca",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc -p .",
+    "test": "orca plugin test .",
+    "validate": "orca plugin validate .",
+    "check": "orca plugin check ."
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}
