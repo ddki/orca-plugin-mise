@@ -17,6 +17,32 @@ function stripAnsi(text: string): string {
   return text.replace(ANSI_PATTERN, '')
 }
 
+function managerNameFrom(firstLine: string): string | undefined {
+  return (
+    firstLine.match(/installed by ([^,]+)/i)?.[1]?.trim() ||
+    firstLine.match(/from (?:the )?([A-Za-z0-9.+-]+)(?: repository| repo| copr)?/i)?.[1]?.trim() ||
+    firstLine.match(/using ([A-Za-z0-9.+-]+)/i)?.[1]?.trim() ||
+    undefined
+  )
+}
+
+/**
+ * Parse a packager's plain update message (for example the `message` value of
+ * `mise-self-update-instructions.toml`). Lines indented by two or more spaces
+ * are treated as commands.
+ */
+export function parseInstructionsMessage(message: string): SelfUpdateInstructions {
+  const lines = stripAnsi(message).replaceAll('\r\n', '\n').split('\n')
+  let commandLines = [...new Set(lines.filter((line) => /^\s{2,}\S/.test(line)).map((line) => line.trim()))]
+  const text = lines.join('\n').trim()
+  if (!text) return {}
+  return {
+    text,
+    commandText: commandLines.length ? commandLines.join(' && ') : undefined,
+    manager: managerNameFrom(lines.find((line) => line.trim())?.trim() ?? ''),
+  }
+}
+
 /**
  * Parse the `self_update_instructions` block that `mise doctor` prints when a
  * packager disabled self-update. It contains the packager's own update
@@ -34,35 +60,9 @@ export function parseSelfUpdateInstructions(doctorOutput: string): SelfUpdateIns
   }
   while (block.length && !block[0]?.trim()) block.shift()
   while (block.length && !block[block.length - 1]?.trim()) block.pop()
-  const text = block.join('\n')
-  if (!text.trim()) return {}
-
-  // `info::section` indents the packager message by two spaces; the message
-  // itself indents its command lines by two more (four total).
-  let commandLines = block.filter((line) => /^\s{4,}\S/.test(line)).map((line) => line.trim())
-  if (commandLines.length === 0) {
-    let sawBlank = false
-    for (const line of block) {
-      if (!line.trim()) {
-        sawBlank = true
-        continue
-      }
-      if (sawBlank && /^\s{2,}\S/.test(line)) commandLines.push(line.trim())
-    }
-  }
-  commandLines = [...new Set(commandLines)]
-
-  const first = block.find((line) => line.trim())?.trim() ?? ''
-  const manager =
-    first.match(/installed by ([^,]+)/i)?.[1]?.trim() ??
-    first.match(/from (?:the )?([A-Za-z0-9.+-]+)(?: repository| repo| copr)?/i)?.[1]?.trim() ??
-    first.match(/using ([A-Za-z0-9.+-]+)/i)?.[1]?.trim()
-
-  return {
-    text,
-    commandText: commandLines.length ? commandLines.join(' && ') : undefined,
-    manager,
-  }
+  // `info::section` indents the packager message by two spaces.
+  const dedented = block.map((line) => (line.startsWith('  ') ? line.slice(2) : line))
+  return parseInstructionsMessage(dedented.join('\n'))
 }
 
 function platformPath(filePath: string, platform: NodeJS.Platform): string {

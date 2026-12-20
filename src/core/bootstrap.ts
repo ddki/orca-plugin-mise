@@ -242,11 +242,13 @@ export class BootstrapService {
     error?: string
   }> {
     const { workspace } = await this.context(workspaceId)
-    const supported = await this.runtime.supports(workspace, MIN_MISE_VERSION_FOR_BOOTSTRAP)
-    const planSupported = await this.runtime.supports(workspace, MIN_MISE_VERSION_FOR_BOOTSTRAP_PLAN)
+    const [supported, planSupported] = await Promise.all([
+      this.runtime.supports(workspace, MIN_MISE_VERSION_FOR_BOOTSTRAP),
+      this.runtime.supports(workspace, MIN_MISE_VERSION_FOR_BOOTSTRAP_PLAN),
+    ])
     if (!supported) return { supported: false, planSupported: false, sections: [] }
     try {
-      const result = await this.runtime.execMise(workspace, ['bootstrap', 'status', '--json'], { allowFailure: true })
+      const result = await this.runtime.execMise(workspace, ['bootstrap', 'status', '--json'], { allowFailure: true, ttlSeconds: 10 })
       const text = result.stdout.trim()
       if (!text) return { supported, planSupported, sections: [], error: result.stderr.trim() || 'mise bootstrap status returned no output' }
       const status = JSON.parse(text) as MiseBootstrapStatus

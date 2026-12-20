@@ -160,3 +160,29 @@ test('shows update documentation when no package manager is known', async () => 
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('loads slow overview counts after the fast dashboard paints', async () => {
+  const fastDashboard: DashboardData = {
+    ...dashboardData,
+    counts: { tools: 0, missingTools: 0, tasks: 0, env: 0, daemonsRunning: 0, daemonsFailed: 0, bootstrapPending: 0 },
+    summaryPending: true,
+  }
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.dashboard': fastDashboard,
+      'mise.dashboard.counts': {
+        counts: { tools: 9, missingTools: 1, tasks: 4, env: 3, daemonsRunning: 2, daemonsFailed: 0, bootstrapPending: 0 },
+      },
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  const tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('9 tools'))
+  assert.ok(tree.includes('4 tasks'))
+  assert.ok(tree.includes('2 daemons running'))
+  assert.ok(host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.dashboard.counts')))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

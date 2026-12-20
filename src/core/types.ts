@@ -505,6 +505,8 @@ export type DashboardData = {
     daemonsFailed: number
     bootstrapPending: number
   }
+  /** True when the panel should fetch the slower overview counts separately. */
+  summaryPending?: boolean
   flags: {
     hasMiseToml: boolean
     hasTasks: boolean

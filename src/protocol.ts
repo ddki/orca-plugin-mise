@@ -42,6 +42,8 @@ declare module 'orca' {
   interface PluginRequests {
     /** Workspace, binary, version and the counts shown on the overview. */
     'mise.dashboard': { input: { workspaceId?: string }; output: DashboardData }
+    /** Slow overview counts (tools/tasks/env/daemons/bootstrap); loaded after the panel paints. */
+    'mise.dashboard.counts': { input: { workspaceId?: string }; output: { counts: DashboardData['counts'] } }
     /** Approves or revokes a mise binary located inside the workspace. */
     'mise.binary.approve': {
       input: { workspaceId?: string; approve: boolean; binaryPath?: string }

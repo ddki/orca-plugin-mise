@@ -1,6 +1,7 @@
 import os from 'node:os'
 import path from 'node:path'
-import { realpath } from 'node:fs/promises'
+import { existsSync } from 'node:fs'
+import { readFile, realpath } from 'node:fs/promises'
 import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import {
   ExecError,
@@ -34,9 +35,10 @@ import type {
 import {
   detectUpdateMethod,
   MISE_UPDATE_DOCS,
-  parseSelfUpdateInstructions,
+  parseInstructionsMessage,
   type SelfUpdateInstructions,
 } from './update'
+import { parseToml } from './toml'
 import { WorkspaceService } from './workspace'
 
 export class WorkspaceBinaryNotApprovedError extends Error {
@@ -123,6 +125,10 @@ export class RuntimeState {
   locale: Locale = 'en'
   private uiLocale: Locale | undefined
   private readonly envCache = new Map<string, { at: number; env: Record<string, string> }>()
+  private envReady: Promise<void> = Promise.resolve()
+  private readonly configFilesCache = new Map<string, { at: number; promise: Promise<Array<{ path: string; tools: string[] }>> }>()
+  private readonly untrustedCache = new Map<string, { at: number; promise: Promise<string[]> }>()
+  private readonly updateCache = new Map<string, { at: number; value: MiseUpdateInfo }>()
 
   constructor(readonly orca: OrcaWorkerApi) {
     this.settings = new PluginSettings(orca, () => this.refreshLocale())
@@ -150,14 +156,12 @@ export class RuntimeState {
   }
 
   async init(): Promise<void> {
-    await this.settings.refresh()
-    this.refreshLocale()
+    this.envReady = discoverMiseEnvironment()
+      .then((env) => {
+        this.miseEnvVars = env
+      })
+      .catch(() => undefined)
     try {
-      const stored = await this.orca.storage.get('uiLocale')
-      if (typeof stored === 'string' && stored) {
-        this.uiLocale = localeFromTag(stored)
-        this.refreshLocale()
-      }
       this.orca.storage.onDidChange((change) => {
         if (change.key !== 'uiLocale') return
         void this.orca.storage.get('uiLocale').then((value) => {
@@ -170,15 +174,20 @@ export class RuntimeState {
     } catch {
       // storage is optional for locale detection
     }
-    this.miseEnvVars = await discoverMiseEnvironment().catch(() => ({}))
-    const [approved, selected, ignored] = await Promise.all([
+    const [storedLocale, approved, selected, ignored] = await Promise.all([
+      Promise.resolve()
+        .then(() => this.orca.storage.get('uiLocale'))
+        .catch(() => undefined),
       this.storageGet<Record<string, string>>(STORAGE_KEYS.approvedBinaries, {}),
       this.storageGet<string>(STORAGE_KEYS.selectedWorkspace, ''),
       this.storageGet<string>(STORAGE_KEYS.ignoredVersion, ''),
+      this.settings.refresh(),
     ])
+    if (typeof storedLocale === 'string' && storedLocale) this.uiLocale = localeFromTag(storedLocale)
     this.approvedBinaries = approved && typeof approved === 'object' ? approved : {}
     this.selectedWorkspaceId = typeof selected === 'string' && selected ? selected : undefined
     this.ignoredVersion = typeof ignored === 'string' && ignored ? ignored : undefined
+    this.refreshLocale()
   }
 
   log(level: LogLine['level'], message: string): void {
@@ -261,6 +270,7 @@ export class RuntimeState {
       throw new Error(binary.error ?? 'mise binary not found. Install mise: https://mise.jdx.dev/getting-started.html')
     }
     if (binary.needsApproval) throw new WorkspaceBinaryNotApprovedError(binary)
+    await this.envReady
     const ttl = options.ttlSeconds ?? this.settings.number('commandTTLCacheSeconds', 2)
     const useCache = options.cache !== false && ttl > 0
     const key = this.cacheKey(root, binary, args, options)
@@ -308,6 +318,10 @@ export class RuntimeState {
   invalidate(): void {
     this.cache.clear()
     for (const entry of this.envCache.values()) entry.at = 0
+    this.configFilesCache.clear()
+    this.untrustedCache.clear()
+    this.updateCache.clear()
+    this.workspaces.invalidate()
   }
 
   async version(workspace: WorkspaceInfo | null, options: MiseExecOptions = {}): Promise<MiseVersionInfo> {
@@ -318,7 +332,7 @@ export class RuntimeState {
         os?: string
         arch?: string
         build_time?: string
-      }>(workspace, ['version', '--json'], { setMiseEnv: false, ...options })
+      }>(workspace, ['version', '--json'], { setMiseEnv: false, ttlSeconds: 30, ...options })
       const current = (raw?.version ?? '').split(' ')[0] ?? ''
       const latest = raw?.latest ?? null
       return { current, latest, newVersionAvailable: isNewerVersion(latest, current), raw }
@@ -343,65 +357,40 @@ export class RuntimeState {
     }
   }
 
-  private async selfUpdateDisabledBySentinel(binaryPath: string): Promise<boolean | undefined> {
+  private async readUpdateInstructionsFile(filePath: string): Promise<SelfUpdateInstructions | undefined> {
+    let raw: string
     try {
-      const canonical = await realpath(binaryPath)
-      const parent = path.dirname(canonical)
-      const grandParent = path.dirname(parent)
-      for (const candidate of [
-        path.join(grandParent, 'lib', '.disable-self-update'),
-        path.join(grandParent, 'lib', 'mise', '.disable-self-update'),
-      ]) {
-        try {
-          await realpath(candidate)
-          return true
-        } catch {
-          // sentinel not present
-        }
-      }
-      return false
+      raw = await readFile(filePath, 'utf8')
     } catch {
       return undefined
     }
+    try {
+      const parsed = parseToml(raw)
+      const message =
+        typeof parsed.message === 'string'
+          ? parsed.message
+          : Object.keys(parsed)
+              .sort()
+              .map((key) => parsed[key])
+              .find((value): value is string => typeof value === 'string')
+      if (message?.trim()) return parseInstructionsMessage(message)
+    } catch {
+      // not TOML: treat the file as a plain message
+    }
+    const fallback = parseInstructionsMessage(raw)
+    return fallback.text ? fallback : undefined
   }
 
   /**
-   * Whether this mise can self-update and, when it cannot, the package
-   * manager command that updates it (WinGet, Homebrew, Scoop, Chocolatey) or
-   * the upstream instructions.
+   * How this mise can be updated. This mirrors mise's own cheap checks
+   * (env overrides, marker/instructions files next to the binary, WinGet and
+   * package manager paths) and avoids spawning the slow `mise doctor` process
+   * on every dashboard load.
    */
   async updateInfo(workspace: WorkspaceInfo | null): Promise<MiseUpdateInfo> {
     const binary = this.binaryInfo(workspace)
     if (!binary.found || !binary.path) {
       return { selfUpdateAvailable: false, manager: 'unknown', label: 'How to update mise', helpUrl: MISE_UPDATE_DOCS }
-    }
-    let selfUpdateAvailable: boolean | undefined
-    try {
-      const doctor = await this.execMiseJson<{ self_update_available?: boolean }>(workspace, ['doctor', '--json'], {
-        setMiseEnv: false,
-        ttlSeconds: 5,
-        allowFailure: true,
-      })
-      if (typeof doctor?.self_update_available === 'boolean') selfUpdateAvailable = doctor.self_update_available
-    } catch {
-      // older mise or unreadable config: fall back to the sentinel check below
-    }
-    if (selfUpdateAvailable === undefined) {
-      const disabled = await this.selfUpdateDisabledBySentinel(binary.path)
-      selfUpdateAvailable = disabled === undefined ? true : !disabled
-    }
-    let instructions: SelfUpdateInstructions = {}
-    if (!selfUpdateAvailable) {
-      try {
-        const doctor = await this.execMise(workspace, ['doctor'], {
-          setMiseEnv: false,
-          ttlSeconds: 5,
-          allowFailure: true,
-        })
-        instructions = parseSelfUpdateInstructions(doctor.stdout)
-      } catch {
-        // older mise or unreadable doctor output: fall back to path detection
-      }
     }
     let canonical = binary.path
     try {
@@ -409,7 +398,58 @@ export class RuntimeState {
     } catch {
       canonical = path.resolve(binary.path)
     }
-    return detectUpdateMethod(canonical, selfUpdateAvailable, process.platform, instructions)
+    const cached = this.updateCache.get(canonical)
+    if (cached && Date.now() - cached.at < 5 * 60_000) return cached.value
+
+    const envAvailable = process.env.MISE_SELF_UPDATE_AVAILABLE?.trim().toLowerCase()
+    let info: MiseUpdateInfo
+    if (envAvailable === 'true') {
+      info = detectUpdateMethod(canonical, true)
+    } else {
+      let instructions: SelfUpdateInstructions = {}
+      let instructionsFound = false
+      const envInstructions = process.env.MISE_SELF_UPDATE_INSTRUCTIONS
+      if (envInstructions) {
+        const parsed = await this.readUpdateInstructionsFile(path.resolve(envInstructions))
+        if (parsed) {
+          instructions = parsed
+          instructionsFound = true
+        }
+      }
+      const prefix = path.dirname(path.dirname(canonical))
+      if (!instructionsFound) {
+        for (const candidate of [
+          path.join(prefix, 'lib', 'mise-self-update-instructions.toml'),
+          path.join(prefix, 'lib', 'mise', 'mise-self-update-instructions.toml'),
+          path.join(prefix, 'lib64', 'mise', 'mise-self-update-instructions.toml'),
+        ]) {
+          const parsed = await this.readUpdateInstructionsFile(candidate)
+          if (parsed) {
+            instructions = parsed
+            instructionsFound = true
+            break
+          }
+        }
+      }
+      const markerFound = [
+        path.join(prefix, 'lib', '.disable-self-update'),
+        path.join(prefix, 'lib', 'mise', '.disable-self-update'),
+        path.join(prefix, 'lib64', 'mise', '.disable-self-update'),
+      ].some((candidate) => existsSync(candidate))
+      const disabled =
+        envAvailable === 'false' ||
+        Boolean(process.env.MISE_SELF_UPDATE_DISABLED_PATH) ||
+        instructionsFound ||
+        markerFound
+      if (disabled) {
+        info = detectUpdateMethod(canonical, false, process.platform, instructions)
+      } else {
+        const known = detectUpdateMethod(canonical, false, process.platform, instructions)
+        info = known.manager === 'unknown' ? detectUpdateMethod(canonical, true) : known
+      }
+    }
+    this.updateCache.set(canonical, { at: Date.now(), value: info })
+    return info
   }
 
   async supports(workspace: WorkspaceInfo | null, minimum: readonly [number, number, number]): Promise<boolean> {
@@ -419,7 +459,7 @@ export class RuntimeState {
 
   async miseSetting(workspace: WorkspaceInfo | null, key: string): Promise<string | undefined> {
     try {
-      const { stdout } = await this.execMise(workspace, ['settings', 'get', '--quiet', '--silent', key])
+      const { stdout } = await this.execMise(workspace, ['settings', 'get', '--quiet', '--silent', key], { ttlSeconds: 30 })
       return stdout
     } catch {
       return undefined
@@ -427,50 +467,52 @@ export class RuntimeState {
   }
 
   async miseDirs(workspace: WorkspaceInfo | null): Promise<MiseConfig['dirs']> {
-    try {
-      const result = await this.execMise(workspace, ['doctor', '--json'], { setMiseEnv: false })
-      if (result.stdout.trim()) {
-        const parsed = JSON.parse(result.stdout) as { dirs?: Record<string, string> }
-        const dirs = parsed.dirs ?? {}
-        if (dirs.shims) return { ...dirs, shims: dirs.shims }
-      }
-    } catch {
-      // fall through to the conventional locations
-    }
+    await this.envReady
+    const env = { ...process.env, ...this.miseEnvVars }
     const home = os.homedir()
-    const envDir = (key: string, fallback: string) => process.env[key] || fallback
-    const data = path.join(envDir('XDG_DATA_HOME', path.join(home, '.local', 'share')), 'mise')
+    const envDir = (key: string, fallback: string) => env[key] || fallback
+    // mise's dirs are derived from these environment variables; this avoids
+    // spawning the expensive `mise doctor --json` just to show the Settings tab.
+    const data = env.MISE_DATA_DIR || path.join(envDir('XDG_DATA_HOME', path.join(home, '.local', 'share')), 'mise')
     return {
       data,
-      config: path.join(envDir('XDG_CONFIG_HOME', path.join(home, '.config')), 'mise'),
-      cache: path.join(envDir('XDG_CACHE_HOME', path.join(home, '.cache')), 'mise'),
-      state: path.join(envDir('XDG_STATE_HOME', path.join(home, '.local', 'state')), 'mise'),
-      shims: process.env.MISE_SHIMS_DIR || path.join(data, 'shims'),
+      config: env.MISE_CONFIG_DIR || path.join(envDir('XDG_CONFIG_HOME', path.join(home, '.config')), 'mise'),
+      cache: env.MISE_CACHE_DIR || path.join(envDir('XDG_CACHE_HOME', path.join(home, '.cache')), 'mise'),
+      state: env.MISE_STATE_DIR || path.join(envDir('XDG_STATE_HOME', path.join(home, '.local', 'state')), 'mise'),
+      shims: env.MISE_SHIMS_DIR || path.join(data, 'shims'),
     }
   }
 
   async configFiles(workspace: WorkspaceInfo | null): Promise<Array<{ path: string; tools: string[] }>> {
-    try {
-      return await this.execMiseJson<Array<{ path: string; tools: string[] }>>(workspace, ['config', 'ls', '--json'])
-    } catch {
-      return []
-    }
+    if (!workspace?.local) return []
+    const key = path.resolve(workspace.path)
+    const cached = this.configFilesCache.get(key)
+    if (cached && Date.now() - cached.at < 5000) return cached.promise
+    const promise = this.execMiseJson<Array<{ path: string; tools: string[] }>>(workspace, ['config', 'ls', '--json'], { ttlSeconds: 10 }).catch(
+      () => []
+    )
+    this.configFilesCache.set(key, { at: Date.now(), promise })
+    return promise
   }
 
   /** Config files mise reports as not trusted in this workspace. */
   async untrustedConfigs(workspace: WorkspaceInfo | null): Promise<string[]> {
     if (!workspace?.local) return []
-    try {
-      const result = await this.execMise(workspace, ['trust', '--show'], { setMiseEnv: false, cache: false, allowFailure: true })
-      return result.stdout
-        .split(/\r?\n/)
-        .map((line) => line.trim())
-        .filter((line) => line.endsWith(': untrusted'))
-        .map((line) => line.slice(0, -': untrusted'.length).trim())
-        .filter(Boolean)
-    } catch {
-      return []
-    }
+    const key = path.resolve(workspace.path)
+    const cached = this.untrustedCache.get(key)
+    if (cached && Date.now() - cached.at < 3000) return cached.promise
+    const promise = this.execMise(workspace, ['trust', '--show'], { setMiseEnv: false, cache: false, allowFailure: true })
+      .then((result) =>
+        result.stdout
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter((line) => line.endsWith(': untrusted'))
+          .map((line) => line.slice(0, -': untrusted'.length).trim())
+          .filter(Boolean)
+      )
+      .catch(() => [])
+    this.untrustedCache.set(key, { at: Date.now(), promise })
+    return promise
   }
 
   /** Whether mise paranoid mode asks for explicit trust (any category). */

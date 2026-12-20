@@ -15,8 +15,10 @@ import {
   RuntimeState,
   STORAGE_KEYS,
   cleanErrorOutput,
+  compareVersionTuple,
   errorMessage,
   isNewerVersion,
+  parseMiseVersion,
   MIN_MISE_VERSION,
   MIN_MISE_VERSION_FOR_AFFECTED_TASKS,
   MIN_MISE_VERSION_FOR_BOOTSTRAP,
@@ -73,6 +75,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   let watchedWorkspace = ''
   let watchDebounce: ReturnType<typeof setTimeout> | undefined
   let autoConfiguredWorkspaces = new Set<string>()
+  let disposed = false
 
   const register = <K extends keyof PluginRequests>(
     name: K,
@@ -219,9 +222,14 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     }
     if (!enabled || !workspace || !mise.found || mise.needsApproval) {
       if (workspace?.local) {
-        result.problems.unparsedConfigs = await findUnparsedConfigs(runtime, workspace).catch(() => [])
-        result.flags.misercFound = (await findMisercFiles(workspace.path).catch(() => [])).length > 0
-        result.flags.hasMiseToml = await hasMiseToml(workspace.path)
+        const [unparsedConfigs, misercFiles, miseToml] = await Promise.all([
+          findUnparsedConfigs(runtime, workspace).catch(() => []),
+          findMisercFiles(workspace.path).catch(() => []),
+          hasMiseToml(workspace.path),
+        ])
+        result.problems.unparsedConfigs = unparsedConfigs
+        result.flags.misercFound = misercFiles.length > 0
+        result.flags.hasMiseToml = miseToml
       }
       if (mise.needsApproval) result.message = 'Approve the mise binary inside this workspace before running it.'
       else if (!mise.found) result.message = mise.error ?? 'mise binary not found'
@@ -231,9 +239,21 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       result.message = `Workspace "${workspace.name}" is on ${workspace.hostId ?? 'another host'}; running mise requires a local workspace.`
       return result
     }
-    // mise-vscode auto-trusts the config files of a workspace unless paranoid mode
-    // asks the user to approve every change. Do the same before reading anything.
-    let untrusted = await runtime.untrustedConfigs(workspace).catch(() => [] as string[])
+    // Fast dashboard path: only the data needed to paint the header, warnings
+    // and tabs. Slow overview counts load in a separate request once the panel
+    // has painted (and the active tab request can run alongside it).
+    const [untrustedResult, versionResult, updateInfo, flagResults, unparsedResult] = await Promise.all([
+      runtime.untrustedConfigs(workspace).catch(() => [] as string[]),
+      runtime.version(workspace).catch((error) => {
+        result.mise.error = errorMessage(error)
+        return undefined
+      }),
+      runtime.updateInfo(workspace).catch(() => undefined),
+      Promise.all([findMisercFiles(workspace.path).catch(() => []), hasMiseToml(workspace.path), configDeclaresBootstrap(workspace.path)]),
+      findUnparsedConfigs(runtime, workspace).catch(() => [] as string[]),
+    ])
+    const [misercFiles, miseToml, declaresBootstrap] = flagResults
+    let untrusted = untrustedResult
     if (untrusted.length && runtime.settings.boolean('automaticallyTrustMiseConfigFiles') && !(await runtime.isParanoid(workspace))) {
       try {
         for (const file of untrusted) {
@@ -246,74 +266,79 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }
     }
     result.problems.untrustedConfigs = untrusted
-    try {
-      result.version = await runtime.version(workspace)
-      if (result.version.newVersionAvailable) {
-        result.update = await runtime.updateInfo(workspace).catch(() => undefined)
-      }
-    } catch (error) {
-      result.mise.error = errorMessage(error)
+    result.problems.unparsedConfigs = unparsedResult
+    if (versionResult) {
+      result.version = versionResult
+      if (versionResult.newVersionAvailable) result.update = updateInfo
     }
-    result.flags.misercFound = (await findMisercFiles(workspace.path).catch(() => [])).length > 0
-    result.flags.hasMiseToml = await hasMiseToml(workspace.path)
-    result.flags.hasBootstrap = await configDeclaresBootstrap(workspace.path)
-    result.problems.unparsedConfigs = await findUnparsedConfigs(runtime, workspace).catch(() => [])
-    const [toolList, taskList, envList, daemonState, bootstrapStatus] = await Promise.allSettled([
+    result.flags.misercFound = misercFiles.length > 0
+    result.flags.hasMiseToml = miseToml
+    result.flags.hasBootstrap = declaresBootstrap
+    result.summaryPending = true
+    return result
+  }
+
+  async function buildCounts(workspaceId?: string): Promise<DashboardData['counts']> {
+    const counts: DashboardData['counts'] = {
+      tools: 0,
+      missingTools: 0,
+      tasks: 0,
+      env: 0,
+      daemonsRunning: 0,
+      daemonsFailed: 0,
+      bootstrapPending: 0,
+    }
+    if (!runtime.settings.boolean('enable')) return counts
+    const workspace = await runtime.resolveWorkspace(workspaceId)
+    const mise = runtime.binaryInfo(workspace)
+    if (!workspace?.local || !mise.found || mise.needsApproval) return counts
+    const [toolList, taskList, envList, daemonState] = await Promise.allSettled([
       tools.list(workspaceId, { all: false, includeMonorepo: false }),
-      tasks.list(workspaceId, { includeHidden: true }),
+      tasks.list(workspaceId, { includeHidden: true, includeDetails: false }),
       envs.list(workspaceId, false),
       daemons.load(workspaceId),
-      bootstrap.status(workspaceId),
     ])
     if (toolList.status === 'fulfilled') {
-      result.counts.tools = toolList.value.length
-      result.counts.missingTools = getMissingTools(toolList.value).length
+      counts.tools = toolList.value.length
+      counts.missingTools = getMissingTools(toolList.value).length
     }
     if (taskList.status === 'fulfilled') {
-      result.counts.tasks = taskList.value.tasks.length
-      result.flags.hasTasks = result.counts.tasks > 0
-      result.problems.taskErrors = taskList.value.validation?.errors ?? 0
+      counts.tasks = taskList.value.tasks.length
     }
     if (envList.status === 'fulfilled') {
-      result.counts.env = envList.value.envs.length
-      // env entries are shown in the Env tab; the Bootstrap flag is computed from the config files above.
+      counts.env = envList.value.envs.length
     }
     if (daemonState.status === 'fulfilled') {
       daemonStates.set(workspace.id, daemonState.value)
       const summary = summarizeDaemons(daemonState.value.daemons)
-      result.counts.daemonsRunning = summary.running
-      result.counts.daemonsFailed = summary.failed
-      result.flags.hasDaemons = daemonState.value.daemons.length > 0 || daemonState.value.miseDaemonsSupported
+      counts.daemonsRunning = summary.running
+      counts.daemonsFailed = summary.failed
     }
-    if (bootstrapStatus.status === 'fulfilled') {
-      result.counts.bootstrapPending = bootstrapStatus.value.sections.reduce((total, section) => total + section.pending, 0)
-      result.flags.hasBootstrap = result.counts.bootstrapPending > 0 || bootstrapStatus.value.sections.length > 0
-    }
-    if (result.version && result.version.newVersionAvailable && runtime.ignoredVersion !== result.version.latest) {
-      // The panel shows the update banner; no automatic notification is needed.
-    }
-    return result
+    return counts
   }
 
   async function hasMiseToml(root: string): Promise<boolean> {
-    for (const name of ['mise.toml', '.mise.toml', 'mise.local.toml', 'mise/config.toml', '.mise/config.toml', '.config/mise/config.toml', 'pitchfork.toml']) {
-      if (await exists(path.join(root, name))) return true
-    }
-    return false
+    const candidates = ['mise.toml', '.mise.toml', 'mise.local.toml', 'mise/config.toml', '.mise/config.toml', '.config/mise/config.toml', 'pitchfork.toml']
+    const present = await Promise.all(candidates.map((name) => exists(path.join(root, name))))
+    return present.some(Boolean)
   }
 
   async function configDeclaresBootstrap(root: string): Promise<boolean> {
-    for (const name of ['mise.toml', '.mise.toml', 'mise.local.toml', 'mise/config.toml', '.mise/config.toml', '.config/mise/config.toml']) {
-      const candidate = path.join(root, name)
-      if (!(await exists(candidate))) continue
-      try {
-        const text = await readText(candidate)
-        if (/^\s*\[(?:bootstrap|dotfiles)\b/m.test(text) || /\bbootstrap\./.test(text)) return true
-      } catch {
-        // unreadable files are reported elsewhere
-      }
-    }
-    return false
+    const names = ['mise.toml', '.mise.toml', 'mise.local.toml', 'mise/config.toml', '.mise/config.toml', '.config/mise/config.toml']
+    const results = await Promise.all(
+      names.map(async (name) => {
+        const candidate = path.join(root, name)
+        if (!(await exists(candidate))) return false
+        try {
+          const text = await readText(candidate)
+          return /^\s*\[(?:bootstrap|dotfiles)\b/m.test(text) || /\bbootstrap\./.test(text)
+        } catch {
+          // unreadable files are reported elsewhere
+          return false
+        }
+      })
+    )
+    return results.some(Boolean)
   }
 
   function closeWatchers(): void {
@@ -338,7 +363,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
    * like mise-vscode's file watcher. Only relevant paths trigger a reload.
    */
   async function setupFileWatcher(workspace: WorkspaceInfo | null): Promise<void> {
-    if (!workspace?.local) {
+    if (!workspace?.local || disposed) {
       closeWatchers()
       return
     }
@@ -348,6 +373,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     const root = path.resolve(workspace.path)
     const configFiles = await configFileCandidates(runtime, workspace).catch(() => [] as string[])
     const misercFiles = await findMisercFiles(root).catch(() => [] as string[])
+    if (disposed) {
+      closeWatchers()
+      return
+    }
     const rootRelevant = /(?:^\.?mise(?:\.[\w-]+)*\.toml$|^\.tool-versions$|^mise(?:\.[\w-]+)*\.lock$|^pitchfork(?:\.local)?\.toml$|^\.miserc|^\.env(?:\.|$)|^\.(?:nvmrc|node-version|python-version|python-versions|ruby-version|java-version|go-version|terraform-version|packer-version|crystal-version|exenv-version|sdkmanrc|yarnrc)$|^go\.mod$|^Gemfile$|^main\.tf$|^mise-tasks$|^\.mise-tasks$|^mise$|^\.mise$|^\.config$|^config\.[\w-]+\.toml$)/i
     const taskDirs = ['mise-tasks', '.mise-tasks', 'mise/tasks', '.mise/tasks', '.config/mise/tasks', '.config/mise/conf.d', 'mise/conf.d']
     const trigger = (reason: string) => {
@@ -365,8 +394,10 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
       }, 350)
     }
     const addWatch = (target: string, recursive: boolean, filter: (filename: string | null) => boolean) => {
+      if (disposed) return
       try {
         const watcher = watch(target, { recursive, persistent: false }, (_event, filename) => {
+          if (disposed) return
           const name = typeof filename === 'string' ? filename : filename ? String(filename) : null
           if (filter(name)) trigger('config changed')
         })
@@ -390,7 +421,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
 
   async function onWorkspaceSideEffects(workspace: WorkspaceInfo | null, reason: string): Promise<void> {
-    if (!workspace?.local) return
+    if (!workspace?.local || disposed) return
     void setupFileWatcher(workspace)
     if (runtime.settings.boolean('updateOpenTerminalsEnvAutomatically') && workspace.id) {
       void envs.applyToTerminals(workspace.id).catch(() => undefined)
@@ -407,6 +438,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }
 
   register('mise.dashboard', async ({ workspaceId }) => buildDashboard(workspaceId))
+  register('mise.dashboard.counts', async ({ workspaceId }) => ({ counts: await buildCounts(workspaceId) }))
 
   register('mise.binary.approve', async ({ workspaceId, approve, binaryPath }) => {
     const workspace = await runtime.resolveWorkspace(workspaceId)
@@ -722,25 +754,30 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   register('mise.settings.list', async ({ workspaceId }) => {
     const { workspace } = await workspaceAndRoot(workspaceId)
     let settings: MiseSettingView[] = []
-    const version = workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval
-      ? await runtime.version(workspace).catch(() => undefined)
-      : undefined
-    const update = workspace && version?.newVersionAvailable
-      ? await runtime.updateInfo(workspace).catch(() => undefined)
-      : undefined
-    const dirs = workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval
-      ? await runtime.miseDirs(workspace).catch(() => undefined)
-      : undefined
-    if (workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval) {
-      try {
-        const raw = await runtime.execMiseJson<Record<string, unknown>>(workspace, ['settings', '--all', '--json-extended'])
-        settings = flattenSettings(raw)
-      } catch (error) {
-        runtime.log('warn', `mise settings failed: ${String(error)}`)
-      }
+    let version: MiseVersionInfo | undefined
+    let update: import('./core/types').MiseUpdateInfo | undefined
+    let dirs: Record<string, string | undefined> | undefined
+    const usable = Boolean(workspace && runtime.binaryInfo(workspace).found && !runtime.binaryInfo(workspace).needsApproval)
+    if (workspace && usable) {
+      const [versionResult, updateResult, dirsResult, settingsResult] = await Promise.all([
+        runtime.version(workspace).catch(() => undefined),
+        runtime.updateInfo(workspace).catch(() => undefined),
+        runtime.miseDirs(workspace).catch(() => undefined),
+        runtime
+          .execMiseJson<Record<string, unknown>>(workspace, ['settings', '--all', '--json-extended'])
+          .catch((error) => {
+            runtime.log('warn', `mise settings failed: ${String(error)}`)
+            return undefined
+          }),
+      ])
+      version = versionResult
+      dirs = dirsResult
+      if (settingsResult) settings = flattenSettings(settingsResult)
+      if (version?.newVersionAvailable) update = updateResult
     }
     const features: Record<string, boolean> = {}
     if (workspace) {
+      const tuple = version ? parseMiseVersion(version.current) : undefined
       for (const [name, minimum] of Object.entries({
         bootstrap: MIN_MISE_VERSION_FOR_BOOTSTRAP,
         bootstrapPlan: MIN_MISE_VERSION_FOR_BOOTSTRAP_PLAN,
@@ -751,7 +788,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
         affectedTasks: MIN_MISE_VERSION_FOR_AFFECTED_TASKS,
         lockfile: MIN_MISE_VERSION_FOR_LOCKFILE_LENSES,
       })) {
-        features[name] = await runtime.supports(workspace, minimum)
+        features[name] = Boolean(tuple && compareVersionTuple(tuple, minimum) >= 0)
       }
     }
     return { settings, version, update, dirs, logs: runtime.logs.slice(-200), features }
@@ -1100,13 +1137,13 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
     return 'Reloaded mise configuration'
   })
   command('mise.openMenu', async () => {
-    const dashboard = await buildDashboard()
+    const [dashboard, counts] = await Promise.all([buildDashboard(), buildCounts()])
     const parts = [
       dashboard.version?.current ? `mise ${dashboard.version.current}` : 'mise',
-      dashboard.counts.tools ? runtime.tp('{count} tool', '{count} tools', dashboard.counts.tools) : '',
-      dashboard.counts.missingTools ? runtime.t('{count} missing', { count: dashboard.counts.missingTools }) : '',
-      dashboard.counts.tasks ? runtime.tp('{count} task', '{count} tasks', dashboard.counts.tasks) : '',
-      dashboard.counts.daemonsRunning ? runtime.tp('{count} daemon running', '{count} daemons running', dashboard.counts.daemonsRunning) : '',
+      counts.tools ? runtime.tp('{count} tool', '{count} tools', counts.tools) : '',
+      counts.missingTools ? runtime.t('{count} missing', { count: counts.missingTools }) : '',
+      counts.tasks ? runtime.tp('{count} task', '{count} tasks', counts.tasks) : '',
+      counts.daemonsRunning ? runtime.tp('{count} daemon running', '{count} daemons running', counts.daemonsRunning) : '',
     ].filter(Boolean)
     return `${parts.join(' · ')}\n${runtime.t('Open the mise panel in the right sidebar for tools, tasks, env, daemons and bootstrap.')}`
   })
@@ -1458,8 +1495,8 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   void (async () => {
     const workspace = await runtime.resolveWorkspace()
     if (workspace?.local) {
-      await runtime.envForWorkspace(workspace, { refresh: true }).catch(() => undefined)
-      await onWorkspaceSideEffects(workspace, 'startup')
+      void runtime.envForWorkspace(workspace, { refresh: true }).catch(() => undefined)
+      void onWorkspaceSideEffects(workspace, 'startup')
     }
   })()
   timer = setInterval(() => {
@@ -1474,6 +1511,7 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   }, 30_000)
   envRefresh.unref?.()
   cleanup = () => {
+    disposed = true
     if (timer) clearInterval(timer)
     if (envRefresh) clearInterval(envRefresh)
     closeWatchers()

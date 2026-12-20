@@ -289,34 +289,36 @@ export async function loadTaskConfigDocs(
   ]) {
     if (await exists(candidate)) sources.add(candidate)
   }
-  const docs: TaskConfigDoc[] = []
-  for (const file of [...sources].sort()) {
-    if (!/\.toml$/i.test(file)) continue
-    if (!isMiseNativeConfigPath(file) && !configs.some((config) => path.resolve(config.path) === path.resolve(file))) continue
-    try {
-      const parsed = parseToml(await readText(file))
-      const tasksRaw = parsed.tasks
-      const templatesRaw = parsed.task_templates
-      const tasks: Record<string, Record<string, unknown>> = {}
-      if (isTomlTable(tasksRaw)) {
-        for (const [name, value] of Object.entries(tasksRaw)) {
-          const record = asRecord(value)
-          if (record) tasks[name] = record
+  const files = [...sources].sort().filter((file) => {
+    if (!/\.toml$/i.test(file)) return false
+    return isMiseNativeConfigPath(file) || configs.some((config) => path.resolve(config.path) === path.resolve(file))
+  })
+  return Promise.all(
+    files.map(async (file): Promise<TaskConfigDoc> => {
+      try {
+        const parsed = parseToml(await readText(file))
+        const tasksRaw = parsed.tasks
+        const templatesRaw = parsed.task_templates
+        const tasks: Record<string, Record<string, unknown>> = {}
+        if (isTomlTable(tasksRaw)) {
+          for (const [name, value] of Object.entries(tasksRaw)) {
+            const record = asRecord(value)
+            if (record) tasks[name] = record
+          }
         }
-      }
-      const templates: Record<string, Record<string, unknown>> = {}
-      if (isTomlTable(templatesRaw)) {
-        for (const [name, value] of Object.entries(templatesRaw)) {
-          const record = asRecord(value)
-          if (record) templates[name] = record
+        const templates: Record<string, Record<string, unknown>> = {}
+        if (isTomlTable(templatesRaw)) {
+          for (const [name, value] of Object.entries(templatesRaw)) {
+            const record = asRecord(value)
+            if (record) templates[name] = record
+          }
         }
+        return { path: file, parsed, tasks, templates }
+      } catch (error) {
+        return { path: file, error: error instanceof Error ? error.message : String(error), tasks: {}, templates: {} }
       }
-      docs.push({ path: file, parsed, tasks, templates })
-    } catch (error) {
-      docs.push({ path: file, error: error instanceof Error ? error.message : String(error), tasks: {}, templates: {} })
-    }
-  }
-  return docs
+    })
+  )
 }
 
 function templateDetails(name: string, source: string, record: Record<string, unknown>): TaskTemplateInfo {
@@ -494,7 +496,10 @@ export class TasksService {
     return args
   }
 
-  async list(workspaceId?: string, options: { includeHidden?: boolean; includeTemplates?: boolean; includeValidation?: boolean } = {}): Promise<{
+  async list(
+    workspaceId?: string,
+    options: { includeHidden?: boolean; includeTemplates?: boolean; includeValidation?: boolean; includeDetails?: boolean } = {}
+  ): Promise<{
     tasks: TaskSummary[]
     validation?: TaskValidation
     templates?: TaskTemplateInfo[]
@@ -504,16 +509,24 @@ export class TasksService {
     const { workspace, root } = await this.context(workspaceId)
     const binary = this.runtime.binaryInfo(workspace)
     if (!binary.found) return { tasks: [], monorepo: false, supported: false }
-    let rawTasks: MiseTask[] = []
-    try {
-      const args = await this.buildTasksArgs(workspace, options.includeHidden ?? true)
-      rawTasks = await this.runtime.execMiseJson<MiseTask[]>(workspace, args)
-    } catch (error) {
-      this.runtime.log('warn', `tasks ls failed: ${String(error)}`)
-      return { tasks: [], monorepo: false, supported: false }
-    }
-    const docs = await loadTaskConfigDocs(this.runtime, workspace)
-    const cacheInfo = await this.cacheEntries(workspace).catch(() => [] as TaskCacheInfo[])
+    const includeDetails = options.includeDetails !== false
+    const needsDocs = includeDetails || options.includeTemplates === true
+    const [rawResult, docs, cacheInfo, validation] = await Promise.all([
+      (async (): Promise<MiseTask[] | null> => {
+        try {
+          const args = await this.buildTasksArgs(workspace, options.includeHidden ?? true)
+          return await this.runtime.execMiseJson<MiseTask[]>(workspace, args)
+        } catch (error) {
+          this.runtime.log('warn', `tasks ls failed: ${String(error)}`)
+          return null
+        }
+      })(),
+      needsDocs ? loadTaskConfigDocs(this.runtime, workspace).catch(() => [] as TaskConfigDoc[]) : Promise.resolve([] as TaskConfigDoc[]),
+      includeDetails ? this.cacheEntries(workspace).catch(() => [] as TaskCacheInfo[]) : Promise.resolve([] as TaskCacheInfo[]),
+      options.includeValidation ? this.validate(workspaceId).catch(() => undefined) : Promise.resolve(undefined),
+    ])
+    if (rawResult === null) return { tasks: [], monorepo: false, supported: false }
+    const rawTasks = rawResult
     const cacheByTask = new Map(cacheInfo.map((info) => [info.task, info]))
     const templates = collectTemplates(docs)
     const tasks: TaskSummary[] = rawTasks.map((task) => {
@@ -542,13 +555,7 @@ export class TasksService {
       supported: true,
     }
     if (options.includeTemplates) result.templates = templates
-    if (options.includeValidation) {
-      try {
-        result.validation = await this.validate(workspaceId)
-      } catch {
-        // validation is optional
-      }
-    }
+    if (options.includeValidation) result.validation = validation
     return result
   }
 

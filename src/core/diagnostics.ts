@@ -40,7 +40,7 @@ export async function configFileCandidates(runtime: RuntimeState, workspace: Wor
   } catch {
     // config ls may fail on a broken config
   }
-  for (const name of [
+  const candidates = [
     'mise.toml',
     '.mise.toml',
     'mise.local.toml',
@@ -50,44 +50,47 @@ export async function configFileCandidates(runtime: RuntimeState, workspace: Wor
     '.mise/config.toml',
     '.config/mise/config.toml',
     '.config/mise/config.local.toml',
-  ]) {
-    const candidate = path.join(root, name)
-    if (await exists(candidate)) files.add(candidate)
-  }
+  ].map((name) => path.join(root, name))
+  const present = await Promise.all(candidates.map(async (candidate) => ((await exists(candidate)) ? candidate : undefined)))
+  for (const candidate of present) if (candidate) files.add(candidate)
   return [...files].sort()
 }
 
 export async function findUnparsedConfigs(runtime: RuntimeState, workspace: WorkspaceInfo): Promise<string[]> {
   const files = await configFileCandidates(runtime, workspace)
-  const unparsed: string[] = []
-  for (const file of files) {
-    if (!/\.toml$/i.test(file)) continue
-    try {
-      parseToml(await readText(file))
-    } catch {
-      unparsed.push(file)
-    }
-  }
-  return unparsed
+  const checked = await Promise.all(
+    files
+      .filter((file) => /\.toml$/i.test(file))
+      .map(async (file) => {
+        try {
+          parseToml(await readText(file))
+          return undefined
+        } catch {
+          return file
+        }
+      })
+  )
+  return checked.filter((file): file is string => Boolean(file))
 }
 
 export async function findMisercFiles(rootDir: string): Promise<string[]> {
-  const found = new Set<string>()
   const home = os.homedir()
   let current = path.resolve(rootDir)
+  const candidates: string[] = []
   for (;;) {
     for (const name of ['.miserc.toml', '.miserc.local.toml', path.join('.config', 'miserc.toml')]) {
-      const candidate = path.join(current, name)
-      if (await exists(candidate)) found.add(candidate)
+      candidates.push(path.join(current, name))
     }
     const parent = path.dirname(current)
     if (parent === current) break
     current = parent
   }
   for (const name of ['miserc.toml', 'miserc.local.toml']) {
-    const candidate = path.join(home, '.config', 'mise', name)
-    if (await exists(candidate)) found.add(candidate)
+    candidates.push(path.join(home, '.config', 'mise', name))
   }
+  const found = new Set<string>()
+  const present = await Promise.all(candidates.map(async (candidate) => ((await exists(candidate)) ? candidate : undefined)))
+  for (const candidate of present) if (candidate) found.add(candidate)
   return [...found]
 }
 

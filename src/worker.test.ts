@@ -40,6 +40,7 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
     const dashboard = await worker.request('mise.dashboard', {})
     assert.equal(dashboard.workspace?.id, 'ws-1')
     assert.equal(dashboard.enabled, true)
+    assert.equal(dashboard.summaryPending, true)
     const hasMise = dashboard.mise.found
     if (!hasMise) {
       // mise is not installed on this machine: the dashboard still explains that clearly.
@@ -48,6 +49,9 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
     }
     assert.equal(dashboard.mise.needsApproval, false)
     assert.deepEqual(dashboard.problems.untrustedConfigs, [])
+    const counts = await worker.request('mise.dashboard.counts', {})
+    assert.ok(counts.counts.tools >= 0)
+    assert.ok(counts.counts.env >= 0)
     const tools = await worker.request('mise.tools.list', { all: false, includeMonorepo: false })
     assert.ok(Array.isArray(tools.tools))
     const envs = await worker.request('mise.env.list', { includeMonorepo: false })

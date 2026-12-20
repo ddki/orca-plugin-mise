@@ -34,13 +34,25 @@
 - 可在面板 **设置 → 界面语言** 中切换，或修改插件设置 `language`（`auto`、`en`、`zh-CN`）。
 - 面板、状态栏、通知和命令返回消息均已本地化；Orca 命令面板标题与插件清单中的设置标题
   属于静态清单文本，保持英文。
-- **感知包管理器的 mise 更新**：通过 `mise doctor --json` 判断能否自更新。不能自更新时
-  优先读取 `mise doctor` 中打包方提供的 `self_update_instructions`，因此 WinGet、apt、
-  dnf、COPR 以及自带更新说明文件的发行版都会执行其准确的更新命令（如
-  `winget upgrade jdx.mise` 或 `sudo apt update && sudo apt install --only-upgrade mise`）。
-  同时通过可执行文件路径识别 Homebrew、Scoop、Chocolatey；无法识别的安装方式只打开
-  mise 官方更新文档，不会猜测命令。Windows 上更新前会停止占用可执行文件的 mise MCP
-  服务进程。
+- **感知包管理器的 mise 更新**：采用与 mise 一致且快速的文件/环境探测：环境变量覆盖、
+  `.disable-self-update` 标记、打包方提供的 `mise-self-update-instructions.toml`
+  （apt、dnf、COPR 及自定义打包方），以及从可执行文件路径识别 WinGet、Homebrew、
+  Scoop、Chocolatey。对应安装方式会执行其准确的更新命令（如 `winget upgrade jdx.mise`
+  或 `sudo apt update && sudo apt install --only-upgrade mise`）；无法识别的安装方式只
+  打开 mise 官方更新文档，不猜测命令；独立安装则使用 `mise self-update -y`。Windows
+  上更新前会停止占用可执行文件的 mise MCP 服务进程。
+
+### 性能优化
+
+- **面板首屏更快**：第一次请求只返回工作区、mise 路径、版本、信任状态和警告；较慢的
+  工具/任务/环境/守护进程计数会在当前标签页加载完成后再单独获取，避免阻塞首屏。
+- **worker 启动并行化**：设置、存储和语言读取并行执行；从系统环境恢复 XDG/MISE 变量
+  延迟到第一条 mise 命令前，不再阻塞插件激活。
+- **命令缓存与去重**：并发的相同 mise 命令会共享结果；配置列表、信任状态、版本、设置
+  和更新信息使用短 TTL 缓存，并在文件变化或执行操作后失效。
+- **并行探测**：dashboard、任务配置/缓存/校验、环境变量与 monorepo 扫描、项目扫描、
+  mise 目录和更新方式检测都会并行执行；更新方式直接读取 mise 的标记/说明文件，不再
+  启动较慢的 `mise doctor`。
 
 ## 安装与开发
 

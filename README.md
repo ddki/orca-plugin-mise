@@ -91,14 +91,31 @@ running/failed daemon counts.
   setting (`auto`, `en`, `zh-CN`). Unknown locales fall back to English. Orca's own
   command-palette titles and manifest setting titles are static manifest data, so those
   remain in English; all runtime UI and messages follow the language setting.
-- **Package-manager-aware mise updates.** `mise doctor --json` decides whether mise can
-  self-update. When it cannot, the plugin reads the packager's own instructions from
-  `mise doctor` (`self_update_instructions`), so WinGet, apt, dnf, COPR and any packager
-  that ships an instructions file run their exact update command (for example
-  `winget upgrade jdx.mise` or `sudo apt update && sudo apt install --only-upgrade mise`).
-  Homebrew, Scoop and Chocolatey are also recognized from the binary path, and anything
-  unknown opens mise's update documentation instead of guessing. On Windows, locking mise
-  MCP server processes are stopped first so the package manager can replace the binary.
+- **Package-manager-aware mise updates.** The plugin mirrors mise's own cheap update
+  checks: env overrides, `.disable-self-update` markers and packager-shipped
+  `mise-self-update-instructions.toml` files (used by apt, dnf, COPR and custom
+  packagers), plus WinGet/Homebrew/Scoop/Chocolatey detection from the binary path.
+  Those installs run their exact update command (for example `winget upgrade jdx.mise` or
+  `sudo apt update && sudo apt install --only-upgrade mise`); anything unknown opens
+  mise's update documentation instead of guessing. Standalone installs use
+  `mise self-update -y`. On Windows, locking mise MCP server processes are stopped first
+  so the package manager can replace the binary.
+
+### Performance
+
+- **Fast panel paint.** The panel's first request returns only the workspace, binary,
+  version, trust state and warning data. Slow overview counts are fetched separately
+  after the active tab has loaded, so the panel and the tab data appear sooner.
+- **Parallel worker startup.** Settings, storage and locale reads run together, and
+  recovering XDG/MISE variables from the OS environment is deferred until the first
+  mise command instead of blocking activation.
+- **Shared command cache.** Concurrent identical mise calls are coalesced, and config
+  lists, trust state, mise version, settings and update information use short-lived
+  caches that are cleared when files change or actions run.
+- **Ready-list checks are parallel.** Dashboard probes, task config/docs/cache/validate,
+  env and monorepo scans, projects scanning, mise directories and updater detection all
+  run their independent commands together. Update detection reads mise's marker and
+  instructions files directly rather than spawning `mise doctor`.
 
 ## Commands
 

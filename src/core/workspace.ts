@@ -21,12 +21,23 @@ export class WorkspaceNotLocalError extends Error {
 }
 
 export class WorkspaceService {
+  private listCache?: { at: number; promise: Promise<WorkspaceInfo[]> }
+  private contextCache?: {
+    at: number
+    promise: Promise<{ workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null>
+  }
+
   constructor(
     private readonly orca: OrcaWorkerApi,
     private readonly log: (message: string) => void = () => {}
   ) {}
 
-  private async readContext(): Promise<{ workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null> {
+  invalidate(): void {
+    this.listCache = undefined
+    this.contextCache = undefined
+  }
+
+  private async fetchContext(): Promise<{ workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null> {
     try {
       if (!this.orca.host.has('workspace.readContext')) return null
       return await this.orca.host.call('workspace.readContext', {})
@@ -36,7 +47,21 @@ export class WorkspaceService {
     }
   }
 
+  private readContext(): Promise<{ workspaceId?: string; branch: string; displayName: string; terminals: { id: string; title?: string }[] } | null> {
+    if (!this.contextCache || Date.now() - this.contextCache.at > 500) {
+      this.contextCache = { at: Date.now(), promise: this.fetchContext() }
+    }
+    return this.contextCache.promise
+  }
+
   async list(): Promise<WorkspaceInfo[]> {
+    if (!this.listCache || Date.now() - this.listCache.at > 500) {
+      this.listCache = { at: Date.now(), promise: this.fetchList() }
+    }
+    return this.listCache.promise
+  }
+
+  private async fetchList(): Promise<WorkspaceInfo[]> {
     try {
       if (!this.orca.host.has('workspace.list')) return []
       const result = await this.orca.host.call('workspace.list', undefined)

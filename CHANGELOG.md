@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.0.3
+
+- Performance: split the fast dashboard (workspace/binary/version/trust/warnings) from
+  the slower overview counts; load the active tab first and the counts afterwards.
+- Parallelize worker startup and service probes (tasks env/docs/cache/validate, env
+  monorepo, projects, settings dirs, dashboard reads) and coalesce concurrent mise
+  commands with short-TTL caches for config lists, trust state, version, settings and
+  update info.
+- Detect mise updates from filesystem markers/instructions instead of spawning
+  `mise doctor`; derive mise directories from XDG/MISE env without `mise doctor`.
+- Fix background file watchers surviving worker deactivation.
+
 ## 1.0.2
 
 - Do not assume WinGet for package-manager installs: read the packager's own

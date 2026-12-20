@@ -229,6 +229,12 @@ export class ProjectsService {
       const normalized = path.resolve(config.path)
       if (isMiseConfigPath(normalized) || !configsByPath.has(normalized)) configsByPath.set(normalized, { ...config, path: normalized })
     }
+    // Start the independent scans together instead of serialising workspaces,
+    // all-sources tools, idiomatic files and scan directories.
+    const scanDirectoriesPromise = this.getScanDirectories()
+    const lsAllPromise = this.runtime
+      .execMiseJson<LsAllSourcesOutput>(workspace, ['ls', '--all-sources', '--json'], { setMiseEnv: false, ttlSeconds: 60 })
+      .catch(() => undefined)
     // Config files loaded in this workspace and in the other local workspaces.
     const workspaces = await this.runtime.workspaces.list()
     const localWorkspaces = [workspace, ...workspaces.filter((entry) => entry.local && entry.id !== workspace.id)].slice(0, 16)
@@ -238,36 +244,25 @@ export class ProjectsService {
           const listed = index === 0
             ? await this.runtime.configFiles(workspace)
             : await this.runtime.execMiseJson<Array<{ path: string }>>(workspace, ['-C', entry.path, 'config', 'ls', '--json'], { timeoutMs: 10_000, ttlSeconds: 30 })
-          for (const config of listed ?? []) {
+          await Promise.all((listed ?? []).map(async (config) => {
             const parsed = await parseConfigTools(config.path)
             if (parsed) addConfig(parsed)
-          }
+          }))
         } catch {
           // a workspace without mise config is fine
         }
       })
     )
-    // Tools from every config file mise knows, when this mise supports it.
-    try {
-      const raw = await this.runtime.execMiseJson<LsAllSourcesOutput>(workspace, ['ls', '--all-sources', '--json'], { setMiseEnv: false, ttlSeconds: 60 })
-      for (const config of configsFromLsAllSources(raw)) {
-        const existing = configsByPath.get(path.resolve(config.path))
-        configsByPath.set(path.resolve(config.path), {
-          path: path.resolve(config.path),
-          tools: { ...(existing?.tools ?? {}), ...config.tools },
-        })
-      }
-    } catch {
-      // older mise: the config files above are enough
-    }
     // Idiomatic version files in the workspace root.
-    for (const [name, tool] of Object.entries(IDIOMATIC_FILE_TO_TOOL)) {
-      const filePath = path.join(root, name)
-      if (!(await exists(filePath))) continue
-      if (isMiseConfigPath(filePath)) continue
-      addConfig({ path: filePath, tools: { [tool]: (await readText(filePath)).trim() } })
-    }
-    const scanDirectories = await this.getScanDirectories()
+    await Promise.all(
+      Object.entries(IDIOMATIC_FILE_TO_TOOL).map(async ([name, tool]) => {
+        const filePath = path.join(root, name)
+        if (!(await exists(filePath))) return
+        if (isMiseConfigPath(filePath)) return
+        addConfig({ path: filePath, tools: { [tool]: (await readText(filePath)).trim() } })
+      })
+    )
+    const scanDirectories = await scanDirectoriesPromise
     const scanned = (
       await Promise.all(scanDirectories.map((dir) => findMiseConfigsInDir(dir).catch(() => [] as string[])))
     ).flat()
@@ -277,6 +272,17 @@ export class ProjectsService {
         addConfig(await parseConfigTools(filePath))
       })
     )
+    // Tools from every config file mise knows, when this mise supports it.
+    const raw = await lsAllPromise
+    if (raw) {
+      for (const config of configsFromLsAllSources(raw)) {
+        const existing = configsByPath.get(path.resolve(config.path))
+        configsByPath.set(path.resolve(config.path), {
+          path: path.resolve(config.path),
+          tools: { ...(existing?.tools ?? {}), ...config.tools },
+        })
+      }
+    }
     const data = buildProjectsData([...configsByPath.values()], {
       globalConfigPaths: process.env.MISE_GLOBAL_CONFIG_FILE ? [process.env.MISE_GLOBAL_CONFIG_FILE] : [],
     })

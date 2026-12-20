@@ -401,14 +401,19 @@ export async function discoverMiseEnvironment(): Promise<Record<string, string>>
     if (value !== undefined && isMiseEnvKey(key)) found[key] = value
   }
   if (isWindows()) {
-    for (const hive of ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']) {
-      try {
-        const { stdout } = await runProcess('reg', ['query', hive], { timeoutMs: 3000, allowFailure: true })
-        Object.assign(found, parseRegistryEnvironment(stdout))
-      } catch {
-        // the registry may be unavailable in a restricted environment
-      }
-    }
+    const hives = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']
+    const results = await Promise.all(
+      hives.map(async (hive) => {
+        try {
+          const { stdout } = await runProcess('reg', ['query', hive], { timeoutMs: 3000, allowFailure: true })
+          return parseRegistryEnvironment(stdout)
+        } catch {
+          // the registry may be unavailable in a restricted environment
+          return {}
+        }
+      })
+    )
+    for (const result of results) Object.assign(found, result)
     return found
   }
   try {

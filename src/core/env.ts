@@ -52,19 +52,27 @@ export class EnvService {
     return { workspace, root }
   }
 
-  async list(workspaceId?: string, includeMonorepo = true): Promise<{
+  async list(workspaceId?: string, includeMonorepo = true, options: { includeUnparsed?: boolean } = {}): Promise<{
     envs: EnvView[]
     pathValue?: string
     unparsed: string[]
     projects?: Array<{ root: string; label: string; envs: EnvView[] }>
   }> {
     const { workspace, root } = await this.context(workspaceId)
-    const rootEnvs = await envWithInfo(this.runtime, workspace)
+    const rootEnvsPromise = envWithInfo(this.runtime, workspace)
+    const unparsedPromise = options.includeUnparsed === false
+      ? Promise.resolve([] as string[])
+      : findUnparsedConfigs(this.runtime, workspace).catch(() => [] as string[])
+    const tasksPromise = includeMonorepo && this.runtime.settings.boolean('resolveMonorepoProjectConfigs')
+      ? this.runtime
+          .execMiseJson<Array<{ name?: string }>>(workspace, ['tasks', 'ls', '--json', '--hidden', '--all'], { cache: true })
+          .catch(() => [] as Array<{ name?: string }>)
+      : Promise.resolve([] as Array<{ name?: string }>)
+    const [rootEnvs, tasks, unparsed] = await Promise.all([rootEnvsPromise, tasksPromise, unparsedPromise])
     const envs = [...rootEnvs]
     const projects: Array<{ root: string; label: string; envs: EnvView[] }> = []
     if (includeMonorepo && this.runtime.settings.boolean('resolveMonorepoProjectConfigs')) {
       try {
-        const tasks = await this.runtime.execMiseJson<Array<{ name?: string }>>(workspace, ['tasks', 'ls', '--json', '--hidden', '--all'], { cache: true })
         const roots = new Set<string>()
         for (const task of tasks ?? []) {
           if (typeof task.name !== 'string' || !task.name.startsWith('//')) continue
@@ -72,8 +80,22 @@ export class EnvService {
           const configRoot = task.name.slice(2, colon === -1 ? undefined : colon)
           if (configRoot) roots.add(path.join(root, configRoot))
         }
-        for (const projectRoot of [...roots].slice(0, 20)) {
-          const projectEnvs = (await envWithInfo(this.runtime, workspace, projectRoot)).filter((env) => env.source && path.resolve(env.source).startsWith(path.resolve(projectRoot)))
+        const projectRoots = [...roots].slice(0, 20)
+        const projectResults = new Array<EnvView[]>(projectRoots.length)
+        let nextRoot = 0
+        await Promise.all(
+          Array.from({ length: Math.min(4, projectRoots.length) }, async () => {
+            for (;;) {
+              const index = nextRoot++
+              const projectRoot = projectRoots[index]
+              if (!projectRoot) break
+              projectResults[index] = await envWithInfo(this.runtime, workspace, projectRoot)
+            }
+          })
+        )
+        for (let index = 0; index < projectRoots.length; index += 1) {
+          const projectRoot = projectRoots[index] as string
+          const projectEnvs = (projectResults[index] ?? []).filter((env) => env.source && path.resolve(env.source).startsWith(path.resolve(projectRoot)))
           if (projectEnvs.length) {
             projects.push({ root: projectRoot, label: displayPath(projectRoot, root) || '.', envs: projectEnvs })
             const seen = new Set(envs.map((env) => `${env.name}|${env.value}|${env.source ?? ''}`))
@@ -91,7 +113,6 @@ export class EnvService {
       }
     }
     const pathValue = envs.find((env) => env.name.toLowerCase() === 'path')?.value
-    const unparsed = await findUnparsedConfigs(this.runtime, workspace).catch(() => [])
     return { envs, pathValue, unparsed, projects: projects.length ? projects : undefined }
   }
 

@@ -33,7 +33,9 @@ import {
   dashboard,
   dashboardLoading,
   daemonsState,
-  loadDashboard,
+  loadDashboardAndActiveTab,
+  loadDashboardAndCounts,
+  loadDashboardCounts,
   loadTab,
   notice,
   openExternal,
@@ -50,25 +52,17 @@ export function setup(ctx: PanelContext): void {
   })
   ctx.subscriptions.push(
     plugin.on('mise.changed', () => {
-      void loadDashboard()
-      void loadTab(read(activeTab))
+      void loadDashboardAndActiveTab()
     }),
     plugin.on('mise.focusTab', ({ tab }) => {
       set(activeTab, tab)
-      void loadDashboard()
-      void loadTab(tab)
+      void loadDashboardAndActiveTab()
     }),
     plugin.on('mise.notice', ({ text, tone }) => setNotice(text, tone)),
     plugin.on('mise.daemonsChanged', ({ state }) => set(daemonsState, state))
   )
-  void loadDashboard().then(() => {
-    const data = read(dashboard)
-    // Only load tab data once the workspace and mise binary are usable; this avoids
-    // running mise commands against an unapproved workspace binary.
-    if (data?.enabled && data.workspace && data.mise.found && !data.mise.needsApproval) {
-      void loadTab(read(activeTab))
-    }
-  })
+  // Fast dashboard first, then the active tab, then the slower footer counts.
+  void loadDashboardAndActiveTab()
 }
 
 async function selfUpdate(): Promise<void> {
@@ -87,7 +81,7 @@ async function ignoreVersion(latest: string): Promise<void> {
   await action(async () => {
     await request('mise.settings.ignoreVersion', { latest })
     setNotice(tr('Ignoring mise {version}', { version: latest }), 'neutral')
-    await loadDashboard()
+    await loadDashboardAndCounts()
   })
 }
 
@@ -95,7 +89,7 @@ async function approveBinary(approve: boolean): Promise<void> {
   await action(async () => {
     const result = await request('mise.binary.approve', { workspaceId: currentWorkspaceId(), approve })
     setNotice(result.ok ? (approve ? 'Workspace mise binary approved' : 'Workspace mise binary rejected') : 'Could not update binary approval', result.ok ? 'success' : 'warning')
-    await loadDashboard()
+    await loadDashboardAndCounts()
   })
 }
 
@@ -103,13 +97,13 @@ async function trustConfigFiles(): Promise<void> {
   await action(async () => {
     const result = await request('mise.workspace.trust', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 })
     setNotice(result.message, result.errors.length ? 'warning' : 'success')
-    await loadDashboard()
+    await loadDashboardAndCounts()
   })
 }
 
 function switchTab(tab: TabId): void {
   set(activeTab, tab)
-  void loadTab(tab)
+  void loadTab(tab).then(() => loadDashboardCounts())
 }
 
 export default function Panel() {
@@ -143,8 +137,7 @@ export default function Panel() {
               options={workspaceOptions}
               onChange={(value) => {
                 set(selectedWorkspaceId, value)
-                void loadDashboard()
-                void loadTab(read(activeTab))
+                void loadDashboardAndActiveTab()
               }}
             />
           ) : null}
@@ -286,7 +279,7 @@ export default function Panel() {
           onChange={(value) => {
             const next = value as TabId
             set(activeTab, next)
-            void loadTab(next)
+            void loadTab(next).then(() => loadDashboardCounts())
           }}
         >
           <Tab value="tools" label={tr('Tools')} icon="package">
@@ -312,7 +305,7 @@ export default function Panel() {
           </Tab>
         </Tabs>
       ) : null}
-      {data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval ? (
+      {data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval && !data.summaryPending ? (
         <Text muted size="xs">
           {tr('mise plugin · {tools} tools · {tasks} tasks · {envs} env vars', {
             tools: data.counts.tools,

@@ -103,7 +103,13 @@ export class ToolsService {
     const { workspace, root } = await this.context(workspaceId)
     if (!this.runtime.binaryInfo(workspace).found) return []
     const args = options.all ? ['ls', '--offline', '--json'] : ['ls', '--current', '--offline', '--json']
-    let tools: MiseTool[] = []
+    const includeMonorepo = options.includeMonorepo !== false && this.runtime.settings.boolean('resolveMonorepoProjectConfigs')
+    const tasksPromise = includeMonorepo
+      ? this.runtime
+          .execMiseJson<Array<{ name?: string }>>(workspace, ['tasks', 'ls', '--json', '--all', '--hidden'])
+          .catch(() => [] as Array<{ name?: string }>)
+      : Promise.resolve([] as Array<{ name?: string }>)
+    let tools: MiseTool[]
     try {
       const raw = await this.runtime.execMiseJson<Record<string, unknown>>(workspace, args)
       tools = flattenTools(raw)
@@ -111,10 +117,11 @@ export class ToolsService {
       this.runtime.log('warn', `tools list failed: ${String(error)}`)
       return []
     }
-    tools = await this.withLazyFlags(workspace, tools)
-    if (options.includeMonorepo !== false && this.runtime.settings.boolean('resolveMonorepoProjectConfigs')) {
-      try {
-        const tasks = await this.runtime.execMiseJson<Array<{ name?: string }>>(workspace, ['tasks', 'ls', '--json', '--all', '--hidden'])
+    const [lazyTools, extraTools] = await Promise.all([
+      this.withLazyFlags(workspace, tools),
+      includeMonorepo
+        ? tasksPromise.then(async (tasks) => {
+            try {
         const roots = new Set<string>()
         for (const task of tasks ?? []) {
           if (typeof task.name !== 'string' || !task.name.startsWith('//')) continue
@@ -122,7 +129,8 @@ export class ToolsService {
           const configRoot = task.name.slice(2, colon === -1 ? undefined : colon)
           if (configRoot) roots.add(path.join(root, configRoot))
         }
-        const extra = await Promise.all(
+              return (
+                await Promise.all(
           [...roots].slice(0, 20).map(async (projectRoot) => {
             try {
               const raw = await this.runtime.execMiseJson<Record<string, unknown>>(workspace, ['-C', projectRoot, 'ls', '--current', '--offline', '--json'])
@@ -131,20 +139,25 @@ export class ToolsService {
               return []
             }
           })
-        )
-        const seen = new Set(tools.map((tool) => `${tool.name}|${tool.requested_version}|${tool.source?.path ?? ''}`))
-        for (const tool of extra.flat()) {
-          const key = `${tool.name}|${tool.requested_version}|${tool.source?.path ?? ''}`
-          if (!seen.has(key)) {
-            seen.add(key)
-            tools.push(tool)
-          }
-        }
-      } catch {
-        // monorepo project resolution is optional
+                )
+              ).flat()
+            } catch {
+              // monorepo project resolution is optional
+              return [] as MiseTool[]
+            }
+          })
+        : Promise.resolve([] as MiseTool[]),
+    ])
+    const result = [...lazyTools]
+    const seen = new Set(result.map((tool) => `${tool.name}|${tool.requested_version}|${tool.source?.path ?? ''}`))
+    for (const tool of extraTools) {
+      const key = `${tool.name}|${tool.requested_version}|${tool.source?.path ?? ''}`
+      if (!seen.has(key)) {
+        seen.add(key)
+        result.push(tool)
       }
     }
-    return tools.map((tool) => ({
+    return result.map((tool) => ({
       ...tool,
       projectLabel: tool.projectRoot ? path.relative(root, tool.projectRoot) || '.' : undefined,
     }))

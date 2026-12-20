@@ -252,6 +252,45 @@ export async function loadDashboard(): Promise<void> {
   }
 }
 
+let countsInFlight: { workspaceId: string; promise: Promise<void> } | undefined
+
+export async function loadDashboardCounts(): Promise<void> {
+  const current = read(dashboard)
+  if (!current?.summaryPending || !current.workspace || !current.enabled || !current.mise.found || current.mise.needsApproval) return
+  const workspaceId = current.workspace.id
+  if (countsInFlight?.workspaceId === workspaceId) return countsInFlight.promise
+  const promise = (async () => {
+    try {
+      const result = await request('mise.dashboard.counts', { workspaceId }, { timeoutMs: 120_000, quiet: true })
+      const latest = read(dashboard)
+      if (!latest || latest.workspace?.id !== workspaceId) return
+      set(dashboard, { ...latest, counts: result.counts, summaryPending: false })
+    } catch {
+      // counts are non-critical; tabs still load their own data
+    }
+  })()
+  countsInFlight = { workspaceId, promise }
+  try {
+    await promise
+  } finally {
+    if (countsInFlight?.promise === promise) countsInFlight = undefined
+  }
+}
+
+export async function loadDashboardAndCounts(): Promise<void> {
+  await loadDashboard()
+  await loadDashboardCounts()
+}
+
+export async function loadDashboardAndActiveTab(): Promise<void> {
+  await loadDashboard()
+  const data = read(dashboard)
+  if (data?.enabled && data.workspace && data.mise.found && !data.mise.needsApproval) {
+    await loadTab(read(activeTab))
+    await loadDashboardCounts()
+  }
+}
+
 export async function loadTools(): Promise<void> {
   set(toolsLoading, true)
   try {
@@ -408,6 +447,9 @@ export async function loadTab(tab: TabId): Promise<void> {
 
 export function refreshCurrentTab(): void {
   const tab = read(activeTab)
-  void loadDashboard()
-  void loadTab(tab)
+  void (async () => {
+    await loadDashboard()
+    await loadTab(tab)
+    await loadDashboardCounts()
+  })()
 }
