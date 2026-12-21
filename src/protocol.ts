@@ -31,6 +31,7 @@ import type {
   TaskTemplateRef,
   TaskValidation,
   ToolAction,
+  ToolJobView,
   ToolSearchResult,
   ToolView,
   WorkspaceInfo,
@@ -107,6 +108,25 @@ declare module 'orca' {
         args?: string[]
       }
       output: { terminalId?: string; command?: string; message: string; ok: boolean }
+    }
+    'mise.tools.jobStart': {
+      input: {
+        workspaceId?: string
+        action: ToolAction
+        tool?: string
+        version?: string
+        file?: string
+        global?: boolean
+        path?: string
+        dryRun?: boolean
+        bump?: boolean
+        args?: string[]
+      }
+      output: { job: ToolJobView }
+    }
+    'mise.tools.jobs': {
+      input: { workspaceId?: string }
+      output: { jobs: ToolJobView[] }
     }
     'mise.tools.lockfile': { input: { workspaceId?: string; bump?: boolean }; output: LockfileReport }
 
@@ -364,5 +384,7 @@ declare module 'orca' {
     }
     /** Daemon status changed in the background. */
     'mise.daemonsChanged': { state: DaemonsState }
+    /** A background tool action started, produced output, or finished. */
+    'mise.toolJob': { job: ToolJobView }
   }
 }

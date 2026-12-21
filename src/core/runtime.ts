@@ -58,6 +58,7 @@ export type MiseExecOptions = {
   timeoutMs?: number
   env?: Record<string, string | undefined>
   maxBuffer?: number
+  onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void
 }
 
 export const STORAGE_KEYS = {
@@ -298,6 +299,7 @@ export class RuntimeState {
       allowFailure: options.allowFailure,
       timeoutMs: options.timeoutMs ?? 120_000,
       maxBuffer: options.maxBuffer,
+      onOutput: options.onOutput,
     }
     const promise = runProcess(binary.path, args, execOptions)
     if (useCache) {

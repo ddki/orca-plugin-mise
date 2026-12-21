@@ -45,6 +45,7 @@ import {
   selectedWorkspaceId,
   setNotice,
   trustWorkspaceConfigs,
+  upsertToolJob,
   type TabId,
 } from './ui/state'
 
@@ -61,7 +62,8 @@ export function setup(ctx: PanelContext): void {
       void loadDashboardAndActiveTab()
     }),
     plugin.on('mise.notice', ({ text, tone }) => setNotice(text, tone)),
-    plugin.on('mise.daemonsChanged', ({ state }) => set(daemonsState, state))
+    plugin.on('mise.daemonsChanged', ({ state }) => set(daemonsState, state)),
+    plugin.on('mise.toolJob', ({ job }) => upsertToolJob(job))
   )
   // Fast dashboard first, then the active tab, then the slower footer counts.
   void loadDashboardAndActiveTab()
@@ -151,6 +153,30 @@ export default function Panel() {
   const showSummary = Boolean(data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval)
   return (
     <Stack gap="md">
+      {showUpdate && version?.latest ? (
+        <Callout tone="warning" title={tr('New mise version available: {version}', { version: version.latest })}>
+          <Row justify="between" align="center" gap="sm" wrap>
+            <Text size="sm">{tr('Current version: {version}', { version: version.current ?? 'unknown' })}</Text>
+            <Row gap="xs" wrap>
+              {canUpdate ? (
+                <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
+                  {tr(updateInfo?.label ?? 'Update mise')}
+                </Button>
+              ) : (
+                <Button size="xs" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')}>
+                  {tr('How to update mise')}
+                </Button>
+              )}
+              <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
+                Changelog
+              </Button>
+              <Button size="xs" variant="ghost" onPress={() => void ignoreVersion(version.latest as string)}>
+                Ignore
+              </Button>
+            </Row>
+          </Row>
+        </Callout>
+      ) : null}
       <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
         <Row justify="between" align="center" gap="sm" wrap>
           <Row gap="xs" align="center" wrap>
@@ -290,30 +316,6 @@ export default function Panel() {
       {data?.message && !data.mise.needsApproval && data.mise.found ? (
         <Callout tone="warning" title="mise status">
           <Text size="sm">{data.message}</Text>
-        </Callout>
-      ) : null}
-      {showUpdate && version?.latest ? (
-        <Callout tone="warning" title={tr('New mise version available: {version}', { version: version.latest })}>
-          <Stack gap="xs">
-            <Text size="sm">Current version: {version.current}.</Text>
-            <Row gap="xs" wrap>
-              {canUpdate ? (
-                <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
-                  {tr(updateInfo?.label ?? 'Update mise')}
-                </Button>
-              ) : (
-                <Button size="xs" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')}>
-                  {tr('How to update mise')}
-                </Button>
-              )}
-              <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
-                Changelog
-              </Button>
-              <Button size="xs" variant="ghost" onPress={() => void ignoreVersion(version.latest as string)}>
-                Ignore
-              </Button>
-            </Row>
-          </Stack>
         </Callout>
       ) : null}
       {data?.problems.unparsedConfigs.length ? (

@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0
+
+- Tools UX improvements from the annotated UI review:
+  - Moved the available mise update notice to the top of the panel and made it a
+    compact single-row banner.
+  - Moved all bulk tool actions (`Add tool`, `Install all`, `Prune`, `Check updates`)
+    into the main tools toolbar instead of a separate row.
+  - Tool lists are now grouped by `mise.toml`/source file in collapsible sections,
+    with a **Group by mise.toml** switch alongside the show-all switch.
+  - Tool card primary actions (Install/Update) moved to the leading side of each row.
+  - Install/upgrade/uninstall/prune/use/lock actions now run as background worker
+    jobs: the clicked card shows a spinner while downloading, the list refreshes when
+    finished, and a **View log** action opens a live log panel/expanded card with
+    streamed output and status (no terminal required).
+  - `Check updates` opens the Available updates section and runs `mise outdated`.
+  - Added `mise.tools.jobStart` / `mise.tools.jobs` requests, streaming process
+    output support, `mise.toolJob` panel events, and zh-CN translations for all new
+    job/log/grouping strings.
+
 ## 1.2.0
 
 - Major UI/UX overhaul guided by the `ui-ux-pro-max` design rules:

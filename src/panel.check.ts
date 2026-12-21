@@ -149,6 +149,7 @@ export default defineCheck({
       'mise.dashboard': dashboard,
       'mise.tools.list': { tools, updatedAt: 1_700_000_000_000 },
       'mise.tools.lockfile': lockfile,
+      'mise.tools.jobs': { jobs: [] },
     },
   },
   workspaceBinary: {

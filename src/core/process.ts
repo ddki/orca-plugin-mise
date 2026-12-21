@@ -12,6 +12,7 @@ export type ExecOptions = {
   maxBuffer?: number
   allowFailure?: boolean
   input?: string
+  onOutput?: (chunk: string, stream: 'stdout' | 'stderr') => void
 }
 
 export type ExecResult = {
@@ -81,11 +82,21 @@ export function runProcess(command: string, args: string[], options: ExecOptions
         out.push(chunk)
         outSize += chunk.length
       }
+      try {
+        options.onOutput?.(chunk.toString('utf8'), 'stdout')
+      } catch {
+        // listeners must not break the process
+      }
     })
     child.stderr?.on('data', (chunk: Buffer) => {
       if (errSize < maxBuffer) {
         err.push(chunk)
         errSize += chunk.length
+      }
+      try {
+        options.onOutput?.(chunk.toString('utf8'), 'stderr')
+      } catch {
+        // listeners must not break the process
       }
     })
     child.on('error', (error) => {

@@ -89,6 +89,17 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
     const registry = await worker.request('mise.tools.registry', { query: 'jq', limit: 5 })
     assert.ok(registry.entries.length <= 5)
 
+    const startedJob = await worker.request('mise.tools.jobStart', { action: 'doctor' })
+    assert.equal(startedJob.job.status, 'running')
+    let job = startedJob.job
+    for (let attempt = 0; attempt < 50 && job.status === 'running'; attempt++) {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      const jobs = await worker.request('mise.tools.jobs', {})
+      job = jobs.jobs.find((entry) => entry.id === startedJob.job.id) ?? job
+    }
+    assert.notEqual(job.status, 'running')
+    assert.ok(job.output.length > 0 || Boolean(job.message))
+
     const approval = await worker.request('mise.binary.approve', { approve: true })
     assert.equal(approval.ok, true)
     const logs = await worker.request('mise.logs', {})

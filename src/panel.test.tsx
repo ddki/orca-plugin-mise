@@ -1,5 +1,5 @@
 import { assert, mockHost, mount, test } from 'orca/testing'
-import type { DashboardData, LockfileReport, ToolView } from './core/types'
+import type { DashboardData, LockfileReport, ToolAction, ToolJobView, ToolView } from './core/types'
 import * as panel from './panel'
 
 const dashboardData: DashboardData = {
@@ -36,6 +36,22 @@ function mockRequests() {
     'mise.tools.search': { results: [] },
     'mise.tools.outdated': { tools: [] },
     'mise.tools.action': { ok: true, message: 'Running', command: 'mise run' },
+    'mise.tools.jobs': { jobs: [] },
+    'mise.tools.jobStart': (input: { action: ToolAction; tool?: string; workspaceId?: string }): { job: ToolJobView } => ({
+      job: {
+        id: `job-${input.action}-${input.tool ?? 'all'}`,
+        workspaceId: input.workspaceId ?? 'ws-1',
+        action: input.action,
+        tool: input.tool,
+        label: `mise ${input.action}${input.tool ? ` ${input.tool}` : ''}`,
+        command: `mise ${input.action}`,
+        status: 'success' as const,
+        output: `ran ${input.action}\n`,
+        message: 'Done',
+        startedAt: Date.now(),
+        endedAt: Date.now(),
+      },
+    }),
     'mise.binary.approve': { ok: true, mise: dashboardData.mise },
   }
 }
@@ -47,10 +63,47 @@ test('renders tools from the worker and opens the add-tool form', async () => {
   assert.ok(view.tree() !== null && JSON.stringify(view.tree()).includes('ripgrep'))
   assert.ok(JSON.stringify(view.tree()).includes('jq'))
   assert.ok(JSON.stringify(view.tree()).includes('not installed'))
+  assert.ok(JSON.stringify(view.tree()).includes('Group by mise.toml'))
+  assert.ok(JSON.stringify(view.tree()).includes('repo/mise.toml'))
   await view.press({ text: 'Add tool' })
   assert.ok(JSON.stringify(view.tree()).includes('Search registry'))
   assert.deepEqual(view.errors, [])
   assert.deepEqual(view.refusals, [])
+  await view.unmount()
+})
+
+test('tool install runs in the background and shows a spinner plus log panel', async () => {
+  const runningJob: ToolJobView = {
+    id: 'job-install-jq',
+    workspaceId: 'ws-1',
+    action: 'install',
+    tool: 'jq',
+    label: 'mise install jq',
+    command: 'mise install jq@1.7',
+    status: 'running',
+    output: 'Downloading jq...\n',
+    startedAt: Date.now(),
+  }
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tools.jobStart': () => ({ job: runningJob }),
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  await view.press({ text: 'Install' })
+  await view.settled()
+  assert.ok(host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.tools.jobStart')))
+  let tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Installing…'))
+  assert.ok(tree.includes('View log'))
+  await view.press({ text: 'View log' })
+  await view.settled()
+  tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Log · mise install jq'))
+  assert.ok(tree.includes('Downloading jq...'))
+  assert.deepEqual(view.errors, [])
   await view.unmount()
 })
 

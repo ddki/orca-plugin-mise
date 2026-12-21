@@ -33,6 +33,7 @@ import type {
   TaskSummary,
   TaskTemplateInfo,
   TaskValidation,
+  ToolJobView,
   ToolSearchResult,
   ToolView,
 } from '../core/types'
@@ -50,8 +51,12 @@ export const notice = atom<Notice | null>(null)
 
 export const tools = atom<ToolView[]>([])
 export const toolsAll = atom('toolsAll', false, { persist: 'plugin' })
+export const toolsGroupBySource = atom('toolsGroupBySource', true, { persist: 'plugin' })
 export const toolsLoading = atom(false)
 export const toolsError = atom<string | null>(null)
+export const toolJobs = atom<ToolJobView[]>([])
+export const toolLogId = atom<string | null>(null)
+export const toolLogAnchor = atom<string | null>(null)
 export const toolsSearch = atom('')
 export const toolsUpdatedAt = atom(0)
 export const toolSelected = atom<string | null>(null)
@@ -335,6 +340,35 @@ export async function loadLockfile(bump = false): Promise<void> {
   }
 }
 
+export function upsertToolJob(job: ToolJobView): void {
+  const current = read(toolJobs)
+  const index = current.findIndex((entry) => entry.id === job.id)
+  const previous = index >= 0 ? current[index] : undefined
+  const next = index >= 0 ? current.map((entry) => (entry.id === job.id ? job : entry)) : [job, ...current]
+  set(toolJobs, next.slice(0, 30))
+  if (
+    previous?.status === 'running' &&
+    job.status !== 'running' &&
+    (job.action === 'lock' || job.action === 'lockBump' || job.action === 'lockUpgrade')
+  ) {
+    void loadLockfile(false)
+  }
+}
+
+export async function loadToolJobs(): Promise<void> {
+  try {
+    const result = await request('mise.tools.jobs', { workspaceId: currentWorkspaceId() }, { quiet: true })
+    set(toolJobs, result.jobs)
+    const logId = read(toolLogId)
+    if (logId && !result.jobs.some((job) => job.id === logId)) {
+      set(toolLogId, null)
+      set(toolLogAnchor, null)
+    }
+  } catch {
+    // background jobs are best-effort state
+  }
+}
+
 export async function loadTasks(): Promise<void> {
   set(tasksLoading, true)
   set(tasksError, null)
@@ -443,6 +477,7 @@ export async function loadTab(tab: TabId): Promise<void> {
   switch (tab) {
     case 'tools':
       await loadTools()
+      void loadToolJobs()
       if (!read(lockfileReport)) void loadLockfile(false)
       break
     case 'tasks':

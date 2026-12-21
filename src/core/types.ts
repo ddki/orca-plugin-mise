@@ -544,6 +544,21 @@ export type ToolAction =
   | 'doctor'
   | 'fmt'
 
+export type ToolJobView = {
+  id: string
+  workspaceId: string
+  action: ToolAction
+  tool?: string
+  label: string
+  command: string
+  status: 'running' | 'success' | 'error'
+  output: string
+  message?: string
+  startedAt: number
+  endedAt?: number
+  exitCode?: number
+}
+
 export type DaemonAction =
   | 'start'
   | 'stop'

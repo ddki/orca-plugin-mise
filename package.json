@@ -1,6 +1,6 @@
 {
   "name": "orca-plugin-mise",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "private": true,
   "type": "module",
   "description": "mise (mise-en-place) and pitchfork support for Orca",

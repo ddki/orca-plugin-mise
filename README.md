@@ -144,7 +144,10 @@ running/failed daemon counts.
   files. Details show the full value in a code view.
 - **Tools.** Selecting a tool opens a focused detail view with install/upgrade/
   uninstall/open-config actions at the top and binary paths below; **Back to tools**
-  returns to the list.
+  returns to the list. Tools are grouped by their config file in collapsible sections,
+  with bulk actions in the toolbar. Install/upgrade/uninstall/prune/use/lock actions run
+  as background jobs with an in-row spinner, automatic list refresh, and a **View log**
+  action that streams command output in a dismissible log panel or inline card.
 
 ### Interface design
 

@@ -44,6 +44,7 @@ import type {
   MiseVersionInfo,
   TaskValidation,
   ToolAction,
+  ToolJobView,
   WorkspaceInfo,
 } from './core/types'
 import { displayPath, exists, expandPath, isMiseConfigPath, readText, toWebUrl } from './core/workspace'
@@ -503,6 +504,108 @@ export default async function activate(orca: OrcaWorkerApi): Promise<void> {
   register('mise.tools.remoteVersions', async ({ workspaceId, tool, yes }) => tools.remoteVersions(workspaceId, tool, yes))
 
   register('mise.tools.outdated', async ({ workspaceId, bump }) => ({ tools: await tools.outdated(workspaceId, bump) }))
+
+  const toolJobs = new Map<string, ToolJobView>()
+  let toolJobSeq = 0
+  const MAX_TOOL_JOB_OUTPUT = 200_000
+
+  function cloneToolJob(job: ToolJobView): ToolJobView {
+    return { ...job }
+  }
+
+  function pruneToolJobs(): void {
+    const finished = [...toolJobs.values()]
+      .filter((job) => job.status !== 'running')
+      .sort((a, b) => a.startedAt - b.startedAt)
+    while (toolJobs.size > 25 && finished.length) {
+      const oldest = finished.shift()
+      if (oldest) toolJobs.delete(oldest.id)
+    }
+  }
+
+  function appendToolJobOutput(job: ToolJobView, chunk: string): void {
+    if (!chunk) return
+    job.output += chunk
+    if (job.output.length > MAX_TOOL_JOB_OUTPUT) {
+      job.output = `…\n${job.output.slice(-MAX_TOOL_JOB_OUTPUT)}`
+    }
+  }
+
+  async function startToolJob(input: PluginRequestInput<'mise.tools.jobStart'>): Promise<ToolJobView> {
+    const { workspace, root } = await workspaceAndRoot(input.workspaceId)
+    if (!workspace) throw new Error('No workspace is focused')
+    const action = input.action as ToolAction
+    if (action === 'selfUpdate') throw new Error('Use the mise update action in Settings to update mise')
+    const supportsNoPrune = await runtime.supports(workspace, MIN_MISE_VERSION_FOR_UPGRADE_NO_PRUNE)
+    const args = tools.buildActionArgs(action, input, root, runtime.settings.boolean('keepReplacedVersionOnUpgrade'), supportsNoPrune)
+    const command = await miseCommand(workspace, args)
+    pruneToolJobs()
+    const job: ToolJobView = {
+      id: `tool-job-${++toolJobSeq}-${Date.now()}`,
+      workspaceId: workspace.id,
+      action,
+      tool: input.tool,
+      label: action === 'installAll' ? 'mise install' : `mise ${action}${input.tool ? ` ${input.tool}` : ''}`,
+      command,
+      status: 'running',
+      output: '',
+      startedAt: Date.now(),
+    }
+    toolJobs.set(job.id, job)
+    postEvent('mise.toolJob', { job: cloneToolJob(job) })
+    let lastOutputEvent = 0
+    const emit = (force = false) => {
+      const now = Date.now()
+      if (!force && now - lastOutputEvent < 250) return
+      lastOutputEvent = now
+      postEvent('mise.toolJob', { job: cloneToolJob(job) })
+    }
+    void (async () => {
+      try {
+        const result = await runtime.execMise(workspace, args, {
+          cache: false,
+          allowFailure: true,
+          timeoutMs: 30 * 60 * 1000,
+          onOutput: (chunk) => {
+            appendToolJobOutput(job, chunk)
+            emit(false)
+          },
+        })
+        if (!job.output.trim()) appendToolJobOutput(job, `${result.stdout ?? ''}${result.stderr ?? ''}`)
+        job.exitCode = result.code
+        if (result.code === 0) {
+          job.status = 'success'
+          job.message = `Completed: ${job.command}`
+        } else {
+          job.status = 'error'
+          job.message = cleanErrorOutput(result.stderr || result.stdout || `mise exited with code ${result.code}`)
+        }
+      } catch (error) {
+        job.status = 'error'
+        job.exitCode = job.exitCode ?? -1
+        job.message = errorMessage(error)
+        if (!job.output.trim()) appendToolJobOutput(job, job.message)
+      } finally {
+        job.endedAt = Date.now()
+        runtime.invalidate()
+        emit(true)
+        postEvent('mise.notice', {
+          text: job.message ?? (job.status === 'success' ? 'Done' : 'Failed'),
+          tone: job.status === 'success' ? 'success' : 'danger',
+        })
+        postEvent('mise.changed', { reason: 'tool job finished', workspaceId: workspace.id })
+      }
+    })()
+    return cloneToolJob(job)
+  }
+
+  register('mise.tools.jobStart', async (input) => ({ job: await startToolJob(input) }))
+  register('mise.tools.jobs', async ({ workspaceId }) => ({
+    jobs: [...toolJobs.values()]
+      .filter((job) => !workspaceId || job.workspaceId === workspaceId)
+      .sort((a, b) => b.startedAt - a.startedAt)
+      .map(cloneToolJob),
+  }))
 
   register('mise.tools.action', async (input) => {
     const { workspace, root } = await workspaceAndRoot(input.workspaceId)
