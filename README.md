@@ -132,11 +132,15 @@ running/failed daemon counts.
 ### Task, environment and tool details
 
 - **Tasks.** Tasks are shown as cards grouped by project or source. Selecting
-  **Details** opens a focused view with run/watch/cache actions at the top, arguments
-  and flags, the run script, dependency/cache facts and a task switcher/back button.
-  Validation issues link back to the defining source. **Affected tasks** tolerates
-  partial/older mise JSON, lists affected projects with reasons, and offers Retry on
-  errors.
+  the icon-only **Details** button opens an inline detail panel inside the card with
+  run/watch/cache actions, arguments and flags, the run script, dependency/cache facts
+  and cache entries. Task cards also have an icon-only **Parameters** button that
+  loads the usage spec and opens a compact parameter form (selects, inputs, flag
+  checkboxes, extra arguments) with required-argument validation, plus an icon-only
+  **Run** button. Toolbar icon buttons (dependency graph, affected tasks, templates)
+  show tooltips on hover/focus. Validation issues link back to the defining source.
+  **Affected tasks** tolerates partial/older mise JSON, lists affected projects with
+  reasons, and offers Retry on errors.
 - **Environment.** Click a masked value to reveal it individually; click the source
   file button (e.g. `mise.toml:16`) to open the workspace-relative file in Orca's
   editor, with the matching definition line shown in the UI and open message. Tool

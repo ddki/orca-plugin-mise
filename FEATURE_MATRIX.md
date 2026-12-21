@@ -108,6 +108,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | Explicit mise data/config/cache/state/shims directory settings (no OS/parent env scraping) | ✅ plugin settings → `MISE_*` env |
 | UI/UX design system (header metrics, card lists, skeletons, EmptyState actions, inline destructive confirms, error Retry, zh-CN) | ✅ panel + all 7 tabs |
 | Background tool actions with streamed logs, tool grouping by config source, bulk toolbar | ✅ worker jobs + Tools tab |
+| Task cards with icon actions, inline details/parameter forms, grouped UI cleanup | ✅ Tasks tab |
 | Approval for a mise binary inside the workspace (content-hash bound) | ✅ panel approval, storage-backed |
 | Logs output | ✅ plugin logs in Settings + `mise.openLogs` command |
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |

@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.4.0
+
+- Tasks tab refinements from the annotated UI review:
+  - Moved dependency graph, affected tasks and templates into the main search
+    toolbar as icon-only buttons with hover/focus tooltips.
+  - Redesigned grouped task UI: cleaner collapsible group headers without duplicate
+    full paths, and task cards no longer repeat the source filename when grouped by
+    source (description stays below the task name).
+  - Added a **Parameters** icon button to every task card. Clicking it fetches the
+    task's usage spec and opens an inline parameter form supporting selects for
+    choices, inputs for values, checkboxes for flags and extra arguments; required
+    arguments are validated before running.
+  - Details and Run actions on task cards are now icon-only with accessible
+    tooltips. Details open an inline detail panel inside the task card (with close
+    button, Open source, args, script, facts, cache controls and cache entries)
+    instead of replacing the whole task list; Details can be toggled closed in place.
+  - Added zh-CN translations and panel tests for inline details and parameter forms.
+
 ## 1.3.0
 
 - Tools UX improvements from the annotated UI review:

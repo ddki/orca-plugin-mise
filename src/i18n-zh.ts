@@ -794,4 +794,8 @@ export const ZH: Record<string, string> = {
   "Current version: {version}": "当前版本：{version}",
   "Running": "运行中",
   "Failed": "失败",
+  "Parameters": "参数",
+  "Close details": "关闭详情",
+  "Run with parameters": "带参数运行",
+  "Reading task parameters…": "正在读取任务参数…",
 }

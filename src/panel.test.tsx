@@ -284,15 +284,46 @@ test('task list opens a focused detail view with actions, arguments and script',
   const listTree = JSON.stringify(view.tree())
   assert.ok(listTree.includes('build'))
   assert.ok(listTree.includes('Build the project'))
-  await view.press({ text: 'Details' })
+  await view.press({ label: 'Details' })
   await view.settled()
   const detailTree = JSON.stringify(view.tree())
-  assert.ok(detailTree.includes('Back to tasks'))
+  assert.ok(detailTree.includes('Close details'))
   assert.ok(detailTree.includes('Arguments and flags'))
   assert.ok(detailTree.includes('Target to build'))
   assert.ok(detailTree.includes('Run script'))
   assert.ok(detailTree.includes('echo build'))
   assert.ok(detailTree.includes('Task details'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('task parameters icon opens an inline form and validates required arguments', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tasks.list': {
+        tasks: [taskSummary],
+        monorepo: false,
+        supported: true,
+        templates: [],
+        validation: { tasks_validated: 1, errors: 0, warnings: 0, issues: [] },
+      },
+      'mise.tasks.info': taskInfo,
+      'mise.tasks.run': { terminalId: 'term-task', command: 'mise run build', message: 'Running task build' },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
+  await view.settled()
+  await view.press({ label: 'Parameters' })
+  await view.settled()
+  let tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Run with parameters'))
+  assert.ok(tree.includes('Target to build'))
+  await view.press({ text: 'Run with parameters' })
+  await view.settled()
+  assert.ok(!host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.tasks.run')))
+  tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Required argument: target'))
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
@@ -317,7 +348,7 @@ test('affected tasks tolerate a selection without projects or tasks arrays', asy
   })
   const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
   await view.settled()
-  await view.press({ text: 'Affected tasks' })
+  await view.press({ label: 'Affected tasks' })
   await view.settled()
   const tree = JSON.stringify(view.tree())
   assert.ok(tree.includes('No affected projects match the current git changes.'))
@@ -462,7 +493,7 @@ test('task detail validates required arguments before running', async () => {
   })
   const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
   await view.settled()
-  await view.press({ text: 'Details' })
+  await view.press({ label: 'Details' })
   await view.settled()
   await view.press({ text: 'Run task' })
   await view.settled()

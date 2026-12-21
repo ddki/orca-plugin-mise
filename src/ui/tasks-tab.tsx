@@ -1,11 +1,13 @@
 import {
   Badge,
+  Box,
   Button,
   Callout,
   Checkbox,
   CodeView,
   Collapsible,
   Input,
+  IconButton,
   KeyValue,
   Row,
   Select,
@@ -77,6 +79,10 @@ import {
 
 const taskRunning = atom(false)
 const taskActionLoading = atom(false)
+const taskParamTask = atom<string | null>(null)
+const taskParamLoading = atom(false)
+const taskParamInfo = atom<{ info: TaskInfo | null; error?: string } | null>(null)
+const taskParamRunning = atom(false)
 
 function projectKey(task: TaskSummary): string {
   return read(tasksGroupByProject) ? task.projectLabel ?? task.projectKey ?? '.' : task.source || '.'
@@ -113,8 +119,8 @@ function makeTreeItems(tasksList: TaskSummary[], edges: Map<string, string[]>, p
   })
 }
 
-function buildRunArguments(): string[] {
-  const info = read(taskInfo)?.info
+function buildRunArguments(infoOverride?: TaskInfo | null): string[] {
+  const info = infoOverride ?? read(taskInfo)?.info
   const args: string[] = []
   if (info) {
     for (const arg of info.usageSpec.args) {
@@ -136,7 +142,30 @@ function buildRunArguments(): string[] {
   return args
 }
 
+function validateRequiredArguments(info: TaskInfo | null | undefined, messageLabel = true): boolean {
+  if (!info) return true
+  for (const arg of info.usageSpec.args) {
+    if (arg.required && !(read(taskArgValues)[arg.name] ?? '').trim()) {
+      if (messageLabel) setNotice(tr('Required argument: {name}', { name: arg.name }), 'warning')
+      return false
+    }
+  }
+  return true
+}
+
+function closeTaskDetail(): void {
+  set(taskSelected, null)
+  set(taskInfo, null)
+  set(taskExplain, null)
+}
+
+function closeTaskParams(): void {
+  set(taskParamTask, null)
+  set(taskParamInfo, null)
+}
+
 async function loadTaskDetail(name: string): Promise<void> {
+  closeTaskParams()
   set(taskSelected, name)
   set(taskInfo, null)
   set(taskExplain, null)
@@ -159,18 +188,50 @@ async function loadTaskDetail(name: string): Promise<void> {
   }
 }
 
+async function loadTaskParams(name: string): Promise<void> {
+  closeTaskDetail()
+  set(taskParamTask, name)
+  set(taskParamInfo, null)
+  set(taskParamLoading, true)
+  try {
+    const result = await request('mise.tasks.info', { workspaceId: currentWorkspaceId(), name }, { timeoutMs: 120_000 })
+    set(taskParamInfo, result)
+    const args: Record<string, string> = {}
+    const flags: Record<string, string> = {}
+    if (result.info) {
+      for (const arg of result.info.usageSpec.args) args[arg.name] = arg.default ?? arg.choices?.[0] ?? ''
+      for (const flag of result.info.usageSpec.flags) flags[flag.name] = flag.default ?? ''
+    }
+    set(taskArgValues, args)
+    set(taskFlagValues, flags)
+  } catch (error) {
+    set(taskParamInfo, { info: null, error: error instanceof Error ? error.message : String(error) })
+  } finally {
+    set(taskParamLoading, false)
+  }
+}
+
+function toggleTaskParams(name: string): void {
+  if (read(taskParamTask) === name) {
+    closeTaskParams()
+    return
+  }
+  void loadTaskParams(name)
+}
+
+function toggleTaskDetail(name: string): void {
+  if (read(taskSelected) === name) {
+    closeTaskDetail()
+    return
+  }
+  void loadTaskDetail(name)
+}
+
 async function runSelected(mode: 'run' | 'watch' | 'off' | 'force'): Promise<void> {
   const name = read(taskSelected)
   if (!name) return
   const info = read(taskInfo)?.info
-  if (info) {
-    for (const arg of info.usageSpec.args) {
-      if (arg.required && !(read(taskArgValues)[arg.name] ?? '').trim()) {
-        setNotice(tr('Required argument: {name}', { name: arg.name }), 'warning')
-        return
-      }
-    }
-  }
+  if (!validateRequiredArguments(info)) return
   set(taskRunning, true)
   try {
     await action(async () => {
@@ -197,6 +258,26 @@ async function runTaskByName(name: string): Promise<void> {
     })
   } finally {
     set(taskRunning, false)
+  }
+}
+
+async function runTaskWithParameters(name: string): Promise<void> {
+  const info = read(taskParamInfo)?.info
+  if (!validateRequiredArguments(info)) return
+  set(taskParamRunning, true)
+  try {
+    await action(async () => {
+      const result = await request('mise.tasks.run', {
+        workspaceId: currentWorkspaceId(),
+        name,
+        args: buildRunArguments(info),
+        cache: 'default',
+      })
+      setNotice(result.message, 'success')
+      closeTaskParams()
+    })
+  } finally {
+    set(taskParamRunning, false)
   }
 }
 
@@ -390,7 +471,146 @@ function CreateTaskForm() {
   )
 }
 
-function TaskDetail() {
+function TaskArgumentFields({ info }: { info: TaskInfo }) {
+  const args = read(taskArgValues)
+  const flags = read(taskFlagValues)
+  return (
+    <Stack gap="sm">
+      {info.usageSpec.args.map((arg) => (
+        <Stack key={`arg-${arg.name}`} gap="xs">
+          <Row gap="xs" align="center" wrap>
+            <Text size="sm" weight="medium">
+              {arg.name}
+            </Text>
+            {arg.required ? <Badge tone="warning">required</Badge> : null}
+            {arg.default !== undefined ? (
+              <Text muted size="xs">
+                {tr('default: {value}', { value: arg.default })}
+              </Text>
+            ) : null}
+          </Row>
+          {arg.help ? (
+            <Text muted size="xs">
+              {arg.help}
+            </Text>
+          ) : null}
+          {arg.choices?.length ? (
+            <Select
+              label={`Argument ${arg.name}`}
+              labelHidden
+              value={args[arg.name] ?? ''}
+              options={[{ value: '', label: arg.required ? '(choose)' : '(skip)' }, ...arg.choices.map((choice) => ({ value: choice, label: choice }))]}
+              onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
+            />
+          ) : (
+            <Input
+              label={`Argument ${arg.name}`}
+              labelHidden
+              placeholder={arg.default ?? `value for ${arg.name}`}
+              value={args[arg.name] ?? ''}
+              onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
+            />
+          )}
+        </Stack>
+      ))}
+      {info.usageSpec.flags.map((flag) => (
+        <Stack key={`flag-${flag.name}`} gap="xs">
+          <Row gap="xs" align="center" wrap>
+            <Text size="sm" weight="medium">
+              {flag.name}
+              {flag.arg ? ` <${flag.arg}>` : ''}
+            </Text>
+            {flag.default !== undefined ? (
+              <Text muted size="xs">
+                {tr('default: {value}', { value: String(flag.default) })}
+              </Text>
+            ) : null}
+          </Row>
+          {flag.help ? (
+            <Text muted size="xs">
+              {flag.help}
+            </Text>
+          ) : null}
+          {flag.arg ? (
+            flag.choices?.length ? (
+              <Select
+                label={`Flag ${flag.name}`}
+                labelHidden
+                value={flags[flag.name] ?? ''}
+                options={[{ value: '', label: '(not set)' }, ...flag.choices.map((choice) => ({ value: choice, label: choice }))]}
+                onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+              />
+            ) : (
+              <Input
+                label={`Flag ${flag.name}`}
+                labelHidden
+                placeholder={flag.default ?? `value for ${flag.name}`}
+                value={flags[flag.name] ?? ''}
+                onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
+              />
+            )
+          ) : (
+            <Checkbox
+              label={`Pass ${flag.name}`}
+              checked={flags[flag.name] === 'true'}
+              onChange={(checked) => set(taskFlagValues, { ...flags, [flag.name]: checked ? 'true' : '' })}
+            />
+          )}
+        </Stack>
+      ))}
+    </Stack>
+  )
+}
+
+function TaskParameterForm({ task }: { task: TaskSummary }) {
+  const loading = read(taskParamLoading)
+  const detail = read(taskParamInfo)
+  const info = detail?.info
+  const args = read(taskArgValues)
+  const hasArguments = Boolean(info?.usageSpec && (info.usageSpec.args.length || info.usageSpec.flags.length))
+  return (
+    <Box direction="column" gap="sm" padding="sm" border="accent" radius="md" background="muted">
+      <Row justify="between" align="center" gap="sm" wrap>
+        <Text weight="semibold" size="sm">
+          {tr('Run with parameters')} · {task.name}
+        </Text>
+        <Row gap="xs" align="center">
+          <Button size="xs" icon="play" onPress={() => void runTaskWithParameters(task.name)} disabled={loading || read(taskParamRunning)}>
+            {read(taskParamRunning) ? tr('Running…') : tr('Run with parameters')}
+          </Button>
+          <IconButton icon="close" label={tr('Close')} tooltip={tr('Close')} variant="ghost" size="xs" onPress={closeTaskParams} />
+        </Row>
+      </Row>
+      {loading ? <LoadingLine label="Reading task parameters…" /> : null}
+      {detail?.error ? (
+        <Callout tone="warning" title="Could not read task info">
+          <Stack gap="xs">
+            <Text size="sm">{detail.error}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void loadTaskParams(task.name)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
+      {info ? (
+        hasArguments && info.usageSpec ? (
+          <TaskArgumentFields info={info} />
+        ) : (
+          <Input
+            label="Extra arguments (optional)"
+            placeholder="quote arguments containing spaces"
+            value={args.__extra ?? ''}
+            onChange={(value) => set(taskArgValues, { ...args, __extra: value })}
+          />
+        )
+      ) : null}
+    </Box>
+  )
+}
+
+function TaskDetail({ inline = false }: { inline?: boolean }) {
   const name = read(taskSelected)
   const detail = read(taskInfo)
   const allTasks = read(tasks)
@@ -408,6 +628,7 @@ function TaskDetail() {
   const outputs = task?.outputs && Array.isArray(task.outputs) ? task.outputs.join(', ') : ''
   const detailItems: Array<{ label: string; value: string; code?: boolean }> = [
     { label: 'Project', value: task?.projectLabel || '.' },
+    ...(source ? [{ label: 'Source', value: source, code: true }] : []),
     ...(depends ? [{ label: 'Depends', value: depends }] : []),
     ...(waitFor ? [{ label: 'Wait for', value: waitFor }] : []),
     ...(daemons ? [{ label: 'Daemons', value: daemons }] : []),
@@ -424,61 +645,71 @@ function TaskDetail() {
   const hasArguments = Boolean(info?.usageSpec && (info.usageSpec.args.length || info.usageSpec.flags.length))
   return (
     <Stack gap="md">
-      <Row justify="between" align="center" gap="sm" wrap>
-        <Button
-          size="xs"
-          variant="ghost"
-          onPress={() => {
-            set(taskSelected, null)
-            set(taskInfo, null)
-            set(taskExplain, null)
-          }}
-        >
-          Back to tasks
-        </Button>
-        <Row gap="xs" align="center" wrap>
-          {allTasks.length > 1 ? (
-            <Select
-              label="Switch task"
-              labelHidden
-              value={name}
-              options={allTasks.map((entry) => ({ value: entry.name, label: entry.name }))}
-              onChange={(value) => void loadTaskDetail(value)}
-            />
-          ) : null}
-          {source ? (
-            <Button size="xs" variant="outline" icon="file-text" tooltip={source} onPress={() => void openFile(source)}>
-              Open source
-            </Button>
-          ) : null}
-        </Row>
-      </Row>
-      <ItemCard muted>
-        <Row gap="xs" align="center" wrap>
-          <Text weight="semibold" size="md">
-            {name}
-          </Text>
-          {task?.hide ? <Badge tone="neutral">hidden</Badge> : null}
-          {task?.cacheEnabled ? (
-            <Badge tone="accent">
-              cache{task.cacheSummary ? ` · ${task.cacheSummary}` : ''}
-            </Badge>
-          ) : null}
-          {task?.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
-        </Row>
-        {description ? (
-          <Text size="sm">{description}</Text>
-        ) : (
-          <Text muted size="sm">
-            No description
-          </Text>
-        )}
-        {source ? (
+      {inline ? (
+        <Row justify="between" align="center" gap="sm" wrap>
           <Text muted size="xs">
-            {source}
+            {tr('Task details')}
           </Text>
-        ) : null}
-      </ItemCard>
+          <Row gap="xs" align="center">
+            {source ? (
+              <Button size="xs" variant="outline" icon="file-text" tooltip={source} onPress={() => void openFile(source)}>
+                Open source
+              </Button>
+            ) : null}
+            <IconButton icon="close" label={tr('Close details')} tooltip={tr('Close details')} variant="ghost" size="xs" onPress={closeTaskDetail} />
+          </Row>
+        </Row>
+      ) : (
+        <>
+          <Row justify="between" align="center" gap="sm" wrap>
+            <Button size="xs" variant="ghost" onPress={closeTaskDetail}>
+              Back to tasks
+            </Button>
+            <Row gap="xs" align="center" wrap>
+              {allTasks.length > 1 ? (
+                <Select
+                  label="Switch task"
+                  labelHidden
+                  value={name}
+                  options={allTasks.map((entry) => ({ value: entry.name, label: entry.name }))}
+                  onChange={(value) => void loadTaskDetail(value)}
+                />
+              ) : null}
+              {source ? (
+                <Button size="xs" variant="outline" icon="file-text" tooltip={source} onPress={() => void openFile(source)}>
+                  Open source
+                </Button>
+              ) : null}
+            </Row>
+          </Row>
+          <ItemCard muted>
+            <Row gap="xs" align="center" wrap>
+              <Text weight="semibold" size="md">
+                {name}
+              </Text>
+              {task?.hide ? <Badge tone="neutral">hidden</Badge> : null}
+              {task?.cacheEnabled ? (
+                <Badge tone="accent">
+                  cache{task.cacheSummary ? ` · ${task.cacheSummary}` : ''}
+                </Badge>
+              ) : null}
+              {task?.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
+            </Row>
+            {description ? (
+              <Text size="sm">{description}</Text>
+            ) : (
+              <Text muted size="sm">
+                No description
+              </Text>
+            )}
+            {source ? (
+              <Text muted size="xs">
+                {source}
+              </Text>
+            ) : null}
+          </ItemCard>
+        </>
+      )}
       {read(taskInfoLoading) ? <LoadingLine label="Reading task info…" /> : null}
       {detail?.error ? (
         <Callout tone="warning" title="Could not read task info">
@@ -508,90 +739,7 @@ function TaskDetail() {
       </Row>
       {hasArguments && info?.usageSpec ? (
         <Collapsible title="Arguments and flags" defaultOpen={true}>
-          <Stack gap="sm">
-            {info.usageSpec.args.map((arg) => (
-              <Stack key={`arg-${arg.name}`} gap="xs">
-                <Row gap="xs" align="center" wrap>
-                  <Text size="sm" weight="medium">
-                    {arg.name}
-                  </Text>
-                  {arg.required ? <Badge tone="warning">required</Badge> : null}
-                  {arg.default !== undefined ? (
-                    <Text muted size="xs">
-                      {tr('default: {value}', { value: arg.default })}
-                    </Text>
-                  ) : null}
-                </Row>
-                {arg.help ? (
-                  <Text muted size="xs">
-                    {arg.help}
-                  </Text>
-                ) : null}
-                {arg.choices?.length ? (
-                  <Select
-                    label={`Argument ${arg.name}`}
-                    labelHidden
-                    value={args[arg.name] ?? ''}
-                    options={[{ value: '', label: arg.required ? '(choose)' : '(skip)' }, ...arg.choices.map((choice) => ({ value: choice, label: choice }))]}
-                    onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
-                  />
-                ) : (
-                  <Input
-                    label={`Argument ${arg.name}`}
-                    labelHidden
-                    placeholder={arg.default ?? `value for ${arg.name}`}
-                    value={args[arg.name] ?? ''}
-                    onChange={(value) => set(taskArgValues, { ...args, [arg.name]: value })}
-                  />
-                )}
-              </Stack>
-            ))}
-            {info.usageSpec.flags.map((flag) => (
-              <Stack key={`flag-${flag.name}`} gap="xs">
-                <Row gap="xs" align="center" wrap>
-                  <Text size="sm" weight="medium">
-                    {flag.name}
-                    {flag.arg ? ` <${flag.arg}>` : ''}
-                  </Text>
-                  {flag.default !== undefined ? (
-                    <Text muted size="xs">
-                      {tr('default: {value}', { value: String(flag.default) })}
-                    </Text>
-                  ) : null}
-                </Row>
-                {flag.help ? (
-                  <Text muted size="xs">
-                    {flag.help}
-                  </Text>
-                ) : null}
-                {flag.arg ? (
-                  flag.choices?.length ? (
-                    <Select
-                      label={`Flag ${flag.name}`}
-                      labelHidden
-                      value={flags[flag.name] ?? ''}
-                      options={[{ value: '', label: '(not set)' }, ...flag.choices.map((choice) => ({ value: choice, label: choice }))]}
-                      onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
-                    />
-                  ) : (
-                    <Input
-                      label={`Flag ${flag.name}`}
-                      labelHidden
-                      placeholder={flag.default ?? `value for ${flag.name}`}
-                      value={flags[flag.name] ?? ''}
-                      onChange={(value) => set(taskFlagValues, { ...flags, [flag.name]: value })}
-                    />
-                  )
-                ) : (
-                  <Checkbox
-                    label={`Pass ${flag.name}`}
-                    checked={flags[flag.name] === 'true'}
-                    onChange={(checked) => set(taskFlagValues, { ...flags, [flag.name]: checked ? 'true' : '' })}
-                  />
-                )}
-              </Stack>
-            ))}
-          </Stack>
+          <TaskArgumentFields info={info} />
         </Collapsible>
       ) : (
         <Input
@@ -862,6 +1010,67 @@ function TemplatesSection() {
   )
 }
 
+function TaskCard({ task }: { task: TaskSummary }) {
+  const selected = read(taskSelected) === task.name
+  const paramOpen = read(taskParamTask) === task.name
+  const groupedByProject = read(tasksGroupByProject)
+  return (
+    <ItemCard selected={selected || paramOpen}>
+      <Row justify="between" align="center" gap="sm" wrap>
+        <Stack gap="none">
+          <Row gap="xs" align="center" wrap>
+            <Text weight="semibold" size="sm">
+              {task.name}
+            </Text>
+            {task.hide ? <Badge tone="neutral">hidden</Badge> : null}
+            {task.cacheEnabled ? <Badge tone="accent">cache</Badge> : null}
+            {task.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
+          </Row>
+          {task.description ? (
+            <Text muted size="xs">
+              {task.description}
+            </Text>
+          ) : null}
+          {groupedByProject ? (
+            <Text muted size="xs">
+              {task.projectLabel ? `${task.projectLabel} · ` : ''}
+              {shortPath(task.source, 2)}
+            </Text>
+          ) : null}
+        </Stack>
+        <Row gap="xs" align="center">
+          <IconButton
+            icon="wrench"
+            label={tr('Parameters')}
+            tooltip={tr('Parameters')}
+            variant="ghost"
+            size="xs"
+            onPress={() => toggleTaskParams(task.name)}
+          />
+          <IconButton
+            icon="info"
+            label={tr('Details')}
+            tooltip={tr('Details')}
+            variant="outline"
+            size="xs"
+            onPress={() => toggleTaskDetail(task.name)}
+          />
+          <IconButton
+            icon="play"
+            label={tr('Run')}
+            tooltip={tr('Run')}
+            size="xs"
+            onPress={() => void runTaskByName(task.name)}
+            disabled={read(taskRunning)}
+          />
+        </Row>
+      </Row>
+      {selected ? <TaskDetail inline /> : null}
+      {paramOpen ? <TaskParameterForm task={task} /> : null}
+    </ItemCard>
+  )
+}
+
 export default function TasksTab() {
   const all = read(tasks)
   const query = read(tasksSearch).trim().toLowerCase()
@@ -878,10 +1087,8 @@ export default function TasksTab() {
   }
   const validation = read(taskValidation)
   const issueCount = (validation?.errors ?? 0) + (validation?.warnings ?? 0)
-  const selectedTask = read(taskSelected)
   const untrusted = read(dashboard)?.problems.untrustedConfigs ?? []
   const error = read(tasksError)
-  if (selectedTask) return <TaskDetail />
   return (
     <Stack gap="md">
       <SearchRow
@@ -896,18 +1103,30 @@ export default function TasksTab() {
         <Button icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
           New task
         </Button>
+        <IconButton
+          icon="branch"
+          label={tr('Dependency graph')}
+          tooltip={tr('Dependency graph')}
+          variant="outline"
+          onPress={() => void loadGraph()}
+          disabled={read(taskGraphLoading)}
+        />
+        <IconButton
+          icon="activity"
+          label={tr('Affected tasks')}
+          tooltip={tr('Affected tasks')}
+          variant="outline"
+          onPress={() => void loadAffected()}
+          disabled={read(taskAffectedLoading)}
+        />
+        <IconButton
+          icon="layers"
+          label={tr('Templates ({count})', { count: read(taskTemplates).length })}
+          tooltip={tr('Templates ({count})', { count: read(taskTemplates).length })}
+          variant="ghost"
+          onPress={() => set(taskTemplatesOpen, !read(taskTemplatesOpen))}
+        />
       </SearchRow>
-      <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="branch" onPress={() => void loadGraph()} disabled={read(taskGraphLoading)}>
-          Dependency graph
-        </Button>
-        <Button variant="outline" icon="play" onPress={() => void loadAffected()} disabled={read(taskAffectedLoading)}>
-          Affected tasks
-        </Button>
-        <Button variant="ghost" icon="layers" onPress={() => set(taskTemplatesOpen, !read(taskTemplatesOpen))}>
-          {tr('Templates ({count})', { count: read(taskTemplates).length })}
-        </Button>
-      </Row>
       <Row gap="md" align="center" wrap>
         <Switch
           label="Show hidden tasks"
@@ -1012,42 +1231,11 @@ export default function TasksTab() {
             <Collapsible
               key={group}
               title={`${read(tasksGroupByProject) ? group : shortPath(group || '.', 2)} · ${list.length}`}
-              description={read(tasksGroupByProject) ? undefined : group}
               defaultOpen={true}
             >
               <Stack gap="xs">
                 {list.map((task) => (
-                  <ItemCard key={task.name}>
-                    <Row justify="between" align="center" gap="sm" wrap>
-                    <Stack gap="none">
-                      <Row gap="xs" align="center" wrap>
-                        <Text weight="semibold" size="sm">
-                          {task.name}
-                        </Text>
-                        {task.hide ? <Badge tone="neutral">hidden</Badge> : null}
-                        {task.cacheEnabled ? <Badge tone="accent">cache</Badge> : null}
-                        {task.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
-                      </Row>
-                      {task.description ? (
-                        <Text muted size="xs">
-                          {task.description}
-                        </Text>
-                      ) : null}
-                      <Text muted size="xs">
-                        {task.projectLabel && read(tasksGroupByProject) ? `${task.projectLabel} · ` : ''}
-                        {shortPath(task.source, 2)}
-                      </Text>
-                    </Stack>
-                    <Row gap="xs" align="center">
-                      <Button size="xs" variant="outline" icon="info" onPress={() => void loadTaskDetail(task.name)}>
-                        Details
-                      </Button>
-                      <Button size="xs" icon="play" onPress={() => void runTaskByName(task.name)} disabled={read(taskRunning)}>
-                        Run
-                      </Button>
-                    </Row>
-                    </Row>
-                  </ItemCard>
+                  <TaskCard key={task.name} task={task} />
                 ))}
               </Stack>
             </Collapsible>
