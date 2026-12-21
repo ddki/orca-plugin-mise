@@ -213,11 +213,10 @@ Source layout:
    ```
 
 The [Release workflow](./.github/workflows/release.yml) runs on `v*` tags (and can be
-run manually from **Actions → Release → Run workflow** with an existing tag). It
-installs dependencies, type-checks the plugin, verifies that the tag matches the
-manifest/package/lockfile versions, and creates or updates the GitHub Release with the
-matching `CHANGELOG.md` notes. The Orca plugin directory indexer then picks up the new
-release for review.
+run manually from **Actions → Release → Run workflow** with an existing tag). It verifies
+that the tag matches the manifest/package/lockfile versions and creates or updates the
+GitHub Release with the matching `CHANGELOG.md` notes. The Orca plugin directory indexer
+then picks up the new release for review.
 
 ### Adding a language
 

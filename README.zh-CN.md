@@ -98,9 +98,9 @@ orca plugin check .
    git push origin v1.1.2
    ```
 
-[Release workflow](./.github/workflows/release.yml) 会在推送 `v*` 标签时安装依赖、
-执行类型检查、校验标签与清单/包/lockfile 版本一致，并使用 `CHANGELOG.md` 中对应版本
-的说明创建或更新 GitHub Release，随后 Orca 插件目录索引器会抓取新版本重新审核。也可以
-在 **Actions → Release → Run workflow** 中手动选择一个已有标签运行。
+[Release workflow](./.github/workflows/release.yml) 会在推送 `v*` 标签时校验标签与
+清单/包/lockfile 版本一致，并使用 `CHANGELOG.md` 中对应版本的说明创建或更新 GitHub
+Release，随后 Orca 插件目录索引器会抓取新版本重新审核。也可以在
+**Actions → Release → Run workflow** 中手动选择一个已有标签运行。
 
 完整功能对照见 [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)，英文说明见 [README.md](./README.md)。
