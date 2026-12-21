@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.1
+
+- Default `automaticallyTrustMiseConfigFiles` to `false` in the manifest and worker
+  settings; untrusted config files now require explicit trust from the panel or
+  `mise.reviewUntrustedConfig`.
+- Remove environment scraping from `discoverMiseEnvironment()` (`/proc/<ppid>/environ`
+  and `ps eww` on Linux/macOS, plus Windows registry reads); only the `XDG_*`/`MISE_*`
+  variables the worker itself receives are used.
+- Clarify unofficial community status in the plugin name, description, panel title and
+  README; point manifest author/homepage/repository metadata at `ddki/orca-plugin-mise`
+  and replace `assets/icon.png` with original artwork.
+
 ## 1.1.0
 
 - Tasks tab UX overhaul: clearer task cards, a focused detail view with Back/Switch

@@ -124,7 +124,7 @@ export default function Panel() {
     <Stack gap="md">
       <Row justify="between" align="center" gap="sm" wrap>
         <Row gap="xs" align="center">
-          <Heading level={2}>mise</Heading>
+          <Heading level={2}>mise (Unofficial)</Heading>
           {version?.current ? <Badge tone="neutral">v{version.current}</Badge> : null}
           {data?.mise.workspaceBinary ? <Badge tone={data.mise.approved ? 'success' : 'warning'}>{data.mise.approved ? 'workspace binary approved' : 'workspace binary'}</Badge> : null}
         </Row>

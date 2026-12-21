@@ -48,7 +48,9 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
       return
     }
     assert.equal(dashboard.mise.needsApproval, false)
-    assert.deepEqual(dashboard.problems.untrustedConfigs, [])
+    assert.ok(Array.isArray(dashboard.problems.untrustedConfigs))
+    const trusted = await worker.request('mise.workspace.trust', {})
+    assert.ok(trusted.trusted.some((file: string) => file.endsWith('mise.toml')))
     const counts = await worker.request('mise.dashboard.counts', {})
     assert.ok(counts.counts.tools >= 0)
     assert.ok(counts.counts.env >= 0)

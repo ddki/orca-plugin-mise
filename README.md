@@ -1,9 +1,11 @@
-# mise for Orca
+# mise (Unofficial) for Orca
 
-An [Orca](https://github.com/stablyai/orca) plugin that brings [mise](https://mise.jdx.dev/)
-(`mise-en-place`) and [pitchfork](https://pitchfork.jdx.dev/) to your editor: tools,
-tasks, environment variables, daemons, bootstrap status, projects, mise settings, VS Code
-extension SDK configuration, MCP servers and syntax highlighting.
+This is an **unofficial community plugin** for [Orca](https://github.com/stablyai/orca)
+that brings [mise](https://mise.jdx.dev/) (`mise-en-place`) and
+[pitchfork](https://pitchfork.jdx.dev/) to your editor: tools, tasks, environment
+variables, daemons, bootstrap status, projects, mise settings, VS Code extension SDK
+configuration, MCP servers and syntax highlighting. It is not affiliated with or
+endorsed by the mise project.
 
 It is an Orca-native port of the [mise-vscode](https://github.com/hverlin/mise-vscode)
 extension (MIT). The [feature matrix](./FEATURE_MATRIX.md) maps every capability of the
@@ -56,9 +58,11 @@ running/failed daemon counts.
   The panel lets you pick any workspace Orca lists locally; SSH/WSL-hosted workspaces are
   shown but cannot run local mise commands.
 - **Environment recovery.** Orca withholds most of its own environment from plugin
-  workers. The worker recovers only `XDG_*` and `MISE_*` variables from the user/machine
-  environment (Windows registry, `/proc/<ppid>/environ` on Linux, `ps eww` on macOS) so
-  mise uses the same data/config/cache/state/trust directories as your shell.
+  workers. The worker only uses the `XDG_*` and `MISE_*` variables it receives in
+  `process.env` (with standard XDG defaults when they are absent) so mise operates on
+  its own data/config/cache/state/trust directories; it never scrapes the parent process
+  or OS environment (`/proc/<ppid>/environ`, `ps eww`, Windows registry). `miseEnv` sets
+  `MISE_ENV` for mise commands.
 - **Automatic agent environment.** When `updateEnvAutomatically` is on, the plugin uses
   the `agent.launch.before` hook to add cached `mise env --json` values to agent launches.
 - **Terminal environment.** `updateOpenTerminalsEnvAutomatically` applies env assignments
@@ -68,10 +72,13 @@ running/failed daemon counts.
   tab (`mise exec -- <shell>`).
 - **Config change reloads.** The worker watches mise config files, `.tool-versions`,
   `.miserc*`, env files and file-task folders, and reloads panels/status on changes.
-- **Trust.** Config files are auto-trusted on load when `automaticallyTrustMiseConfigFiles`
-  is on and paranoid mode is off; otherwise the panel shows a **Trust config files**
-  banner. `editor.save.before` can re-trust your own saves in paranoid mode when
-  `trustOwnEditsInParanoidMode` is on.
+- **Trust.** Config files are not auto-trusted by default. When mise reports untrusted
+  configs, the panel shows a **Trust config files** banner; trusting them is an explicit
+  action through the panel or the `mise.reviewUntrustedConfig` command. Set
+  `automaticallyTrustMiseConfigFiles` to `true` only if you want workspace loads to run
+  `mise trust` automatically (paranoid mode still requires explicit trust).
+  `editor.save.before` can re-trust your own saves in paranoid mode when both
+  `automaticallyTrustMiseConfigFiles` and `trustOwnEditsInParanoidMode` are on.
 - **Workspace binary safety.** A `binPath` that resolves inside the workspace is never
   executed until approved in the panel (unless `skipWorkspaceBinaryApproval` is on).
   Approvals are bound to the binary's content hash.
@@ -107,7 +114,7 @@ running/failed daemon counts.
   version, trust state and warning data. Slow overview counts are fetched separately
   after the active tab has loaded, so the panel and the tab data appear sooner.
 - **Parallel worker startup.** Settings, storage and locale reads run together, and
-  recovering XDG/MISE variables from the OS environment is deferred until the first
+  recovering XDG/MISE variables from the worker environment is deferred until the first
   mise command instead of blocking activation.
 - **Shared command cache.** Concurrent identical mise calls are coalesced, and config
   lists, trust state, mise version, settings and update information use short-lived
@@ -153,9 +160,11 @@ Because Orca's plugin host has no clipboard API, `Copy …` commands return the 
 ## Settings
 
 All 42 mise-vscode settings are present under the plugin's settings in Orca with the same
-defaults, plus the plugin's own `language` setting (`auto`, `en`, `zh-CN`; default
-`auto`). Orca settings only support string/number/integer/boolean controls, so
-array/object settings use a multiline representation:
+defaults, except `automaticallyTrustMiseConfigFiles`, which defaults to `false` in this
+plugin so repositories are not trusted without confirmation, plus the plugin's own
+`language` setting (`auto`, `en`, `zh-CN`; default `auto`). Orca settings only support
+string/number/integer/boolean controls, so array/object settings use a multiline
+representation:
 
 - `configureExtensionsAutomaticallyIgnoreList` / `…IncludeList`: one extension ID per
   line (or `all`).

@@ -104,7 +104,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | `mise fmt`, `mise doctor`, `mise reshim`, `mise self-update` | ✅ commands / Settings / Tools |
 | mise version check, update, changelog, ignore version | ✅ dashboard/Settings banner + `settings.ignoreVersion` |
 | mise dirs (data/config/cache/state/shims) | ✅ Settings tab |
-| Paranoid mode trust (`--show`, auto trust, `editor.save.before` own edits) | ✅ panel banner + `workspace.trust` + hook |
+| Paranoid mode trust (`--show`, optional auto trust off by default, `editor.save.before` own edits) | ✅ panel banner + `workspace.trust` + hook |
 | Approval for a mise binary inside the workspace (content-hash bound) | ✅ panel approval, storage-backed |
 | Logs output | ✅ plugin logs in Settings + `mise.openLogs` command |
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |

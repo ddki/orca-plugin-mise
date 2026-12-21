@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { MiseBinaryInfo } from './types'
@@ -373,67 +372,19 @@ function isMiseEnvKey(key: string): boolean {
   return MISE_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
 }
 
-function parseRegistryEnvironment(output: string): Record<string, string> {
-  const result: Record<string, string> = {}
-  for (const line of output.split(/\r?\n/)) {
-    const match = line.match(/^\s{2,}([A-Za-z_][A-Za-z0-9_]*)\s+REG_(?:EXPAND_)?SZ\s+(.*)$/)
-    if (!match?.[1] || match[2] === undefined) continue
-    const key = match[1]
-    if (!isMiseEnvKey(key)) continue
-    result[key] = match[2].replace(/%([^%]+)%/g, (whole, name: string) => {
-      const lookup = Object.entries({ ...process.env, ...result }).find(([candidate]) => candidate.toLowerCase() === name.toLowerCase())
-      return lookup?.[1] ?? whole
-    })
-  }
-  return result
-}
-
 /**
  * Orca withholds most of its own environment from plugin workers (to keep
  * secrets in it out of plugins). mise itself is configured through XDG_* and
- * MISE_* variables, so without them a worker would read a different config,
- * shims, cache and trust database than the user's shell. Recover only those
- * variables from the user/machine environment (never tokens or other secrets).
+ * MISE_* variables, so recover only the variables the worker itself was given.
+ * Never scrape another process or OS environment (for example
+ * /proc/<ppid>/environ, `ps eww` or the Windows registry), because that
+ * bypasses Orca's environment filtering and can expose host secrets
+ * (including credential-bearing MISE_* variables such as MISE_GITHUB_TOKEN).
  */
 export async function discoverMiseEnvironment(): Promise<Record<string, string>> {
   const found: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && isMiseEnvKey(key)) found[key] = value
-  }
-  if (isWindows()) {
-    const hives = ['HKCU\\Environment', 'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment']
-    const results = await Promise.all(
-      hives.map(async (hive) => {
-        try {
-          const { stdout } = await runProcess('reg', ['query', hive], { timeoutMs: 3000, allowFailure: true })
-          return parseRegistryEnvironment(stdout)
-        } catch {
-          // the registry may be unavailable in a restricted environment
-          return {}
-        }
-      })
-    )
-    for (const result of results) Object.assign(found, result)
-    return found
-  }
-  try {
-    const parent = process.ppid
-    if (process.platform === 'linux') {
-      const raw = await readFile(`/proc/${parent}/environ`, 'utf8')
-      for (const entry of raw.split('\0')) {
-        const equals = entry.indexOf('=')
-        if (equals <= 0) continue
-        const key = entry.slice(0, equals)
-        if (isMiseEnvKey(key)) found[key] = entry.slice(equals + 1)
-      }
-    } else if (process.platform === 'darwin') {
-      const { stdout } = await runProcess('ps', ['eww', '-p', String(parent)], { timeoutMs: 3000, allowFailure: true })
-      for (const match of stdout.matchAll(/(?:^|\s)(XDG_[A-Za-z0-9_]+|MISE_[A-Za-z0-9_]+)=([^\s]*)/g)) {
-        if (match[1] && match[2] !== undefined) found[match[1]] = match[2]
-      }
-    }
-  } catch {
-    // fall back to the variables the worker kept
   }
   return found
 }

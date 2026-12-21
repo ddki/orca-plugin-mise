@@ -1,7 +1,8 @@
 # Third-party notices
 
 This plugin is a port of [hverlin/mise-vscode](https://github.com/hverlin/mise-vscode),
-licensed under the MIT License:
+licensed under the MIT License. This unofficial community plugin is not affiliated with
+or endorsed by the mise project or hverlin/mise-vscode.
 
 > Copyright 2025 Hugues Verlin
 >
@@ -24,7 +25,7 @@ licensed under the MIT License:
 
 ## Included assets
 
-- `assets/icon.png` — from hverlin/mise-vscode (MIT).
+- `assets/icon.png` — original artwork for this unofficial community plugin.
 - `syntaxes/tool-versions.json`,
   `syntaxes/tool-versions-language-configuration.json` — from hverlin/mise-vscode
   (MIT).

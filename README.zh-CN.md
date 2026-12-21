@@ -1,8 +1,10 @@
-# mise for Orca
+# mise (Unofficial) for Orca
 
-这是一个为 [Orca](https://github.com/stablyai/orca) 打造的 [mise](https://mise.jdx.dev/)
-（`mise-en-place`）与 [pitchfork](https://pitchfork.jdx.dev/) 插件，移植自
-[hverlin/mise-vscode](https://github.com/hverlin/mise-vscode)（MIT）。
+这是一个**非官方（Unofficial）社区插件**，为 [Orca](https://github.com/stablyai/orca)
+提供 [mise](https://mise.jdx.dev/)（`mise-en-place`）与
+[pitchfork](https://pitchfork.jdx.dev/) 支持，移植自
+[hverlin/mise-vscode](https://github.com/hverlin/mise-vscode)（MIT），与 mise 官方项目
+无关，也未获其背书。
 
 ## 功能
 
@@ -26,6 +28,10 @@
 （`mise mcp` / `pitchfork mcp`）、配置文件和任务目录监视、`agent.launch.before`
 环境注入，以及 mise TOML / `.tool-versions` / `.usage.kdl` 语法高亮。
 
+配置文件默认**不会**自动信任：面板会提示未信任的配置，只有点击“信任配置文件”或运行
+`mise.reviewUntrustedConfig` 才会执行 `mise trust`。如确实需要在加载工作区时自动信任，
+可在插件设置中显式开启 `automaticallyTrustMiseConfigFiles`。
+
 ## 国际化
 
 - 默认 `language` 设置为 `auto`：面板跟随 Orca 界面语言（默认与电脑语言一致），
@@ -46,7 +52,7 @@
 
 - **面板首屏更快**：第一次请求只返回工作区、mise 路径、版本、信任状态和警告；较慢的
   工具/任务/环境/守护进程计数会在当前标签页加载完成后再单独获取，避免阻塞首屏。
-- **worker 启动并行化**：设置、存储和语言读取并行执行；从系统环境恢复 XDG/MISE 变量
+- **worker 启动并行化**：设置、存储和语言读取并行执行；从 worker 环境恢复 XDG/MISE 变量
   延迟到第一条 mise 命令前，不再阻塞插件激活。
 - **命令缓存与去重**：并发的相同 mise 命令会共享结果；配置列表、信任状态、版本、设置
   和更新信息使用短 TTL 缓存，并在文件变化或执行操作后失效。

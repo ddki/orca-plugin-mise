@@ -2,16 +2,16 @@
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
   "id": "mise",
-  "name": "mise",
-  "version": "1.1.0",
-  "description": "mise (mise-en-place) and pitchfork support for Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers.",
+  "name": "mise (Unofficial)",
+  "version": "1.1.1",
+  "description": "Unofficial community plugin for mise (mise-en-place) and pitchfork support in Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers. Not affiliated with or endorsed by the mise project.",
   "author": {
-    "name": "mise plugin contributors",
-    "url": "https://github.com/hverlin/mise-vscode"
+    "name": "ddki",
+    "url": "https://github.com/ddki"
   },
   "license": "MIT",
-  "homepage": "https://hverlin.github.io/mise-vscode/",
-  "repository": "https://github.com/hverlin/mise-vscode",
+  "homepage": "https://github.com/ddki/orca-plugin-mise",
+  "repository": "https://github.com/ddki/orca-plugin-mise",
   "icon": "assets/icon.png",
   "engines": {
     "orca": ">=1.4.276"
@@ -23,7 +23,7 @@
     "panels": [
       {
         "id": "mise",
-        "title": "mise",
+        "title": "mise (Unofficial)",
         "icon": "package",
         "entry": "src/panel.tsx",
         "ui": "components"
@@ -304,9 +304,9 @@
       {
         "key": "automaticallyTrustMiseConfigFiles",
         "title": "Automatically trust mise config files",
-        "description": "Trust mise config files when working in a workspace. In paranoid mode config files still need explicit trust.",
+        "description": "Trust mise config files automatically when a workspace loads. Off by default so untrusted repositories do not gain trust without confirmation; trust configs explicitly from the panel or the mise.reviewUntrustedConfig command. In paranoid mode config files still need explicit trust.",
         "type": "boolean",
-        "default": true
+        "default": false
       },
       {
         "key": "trustOwnEditsInParanoidMode",

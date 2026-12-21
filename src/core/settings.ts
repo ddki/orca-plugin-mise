@@ -37,7 +37,7 @@ export const DEFAULT_SETTINGS: Record<string, JsonValue> = {
   updateOpenTerminalsEnvAutomatically: false,
   teraAutoCompletion: true,
   enableSnippets: true,
-  automaticallyTrustMiseConfigFiles: true,
+  automaticallyTrustMiseConfigFiles: false,
   trustOwnEditsInParanoidMode: false,
   commandTTLCacheSeconds: 2,
   showOutdatedToolGutterDecorations: true,
