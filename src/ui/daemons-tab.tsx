@@ -3,8 +3,10 @@ import {
   Button,
   Callout,
   Collapsible,
+  IconButton,
   KeyValue,
   Row,
+  Separator,
   Stack,
   Text,
   atom,
@@ -13,12 +15,12 @@ import {
 } from './i18n-ui'
 import type { DaemonGroupView, DaemonView, DaemonsState } from '../core/types'
 import type { Tone } from './state'
-import { EmptyHint, LoadingLine, openFile } from './common'
+import { ConfirmButton, EmptyHint, ItemCard, LoadingBlock, LoadingLine, openFile } from './common'
 import { tr } from './i18n'
 import {
   action,
   currentWorkspaceId,
-  daemonConfirmReset,
+  daemonsError,
   daemonsLoading,
   daemonsState,
   loadDaemons,
@@ -140,12 +142,11 @@ async function openWebUi(): Promise<void> {
 
 function DaemonCard({ daemon }: { daemon: DaemonView }) {
   const busy = read(daemonActionLoading)
-  const resetting = read(daemonConfirmReset) === daemon.id
   const canEnable = daemon.kind === 'pitchfork' || daemon.kind === 'provider'
   return (
-    <Stack gap="xs">
+    <ItemCard>
       <Row justify="between" align="center" gap="sm" wrap>
-        <Stack gap="none">
+        <Stack gap="xs">
           <Row gap="xs" align="center" wrap>
             <Text weight="medium" size="sm">
               {daemon.name}
@@ -195,26 +196,25 @@ function DaemonCard({ daemon }: { daemon: DaemonView }) {
               Open
             </Button>
           ) : null}
+        </Row>
+      </Row>
+      <Separator />
+      <Row gap="xs" wrap>
           {daemon.dataDir ? (
             <Button size="xs" variant="ghost" icon="folder" onPress={() => void runDaemonAction('revealData', daemon)} disabled={busy !== null}>
               Reveal data
             </Button>
           ) : null}
           {daemon.kind === 'mise' && daemon.dataDir ? (
-            resetting ? (
-              <>
-                <Button size="xs" tone="danger" onPress={() => { set(daemonConfirmReset, null); void runDaemonAction('resetData', daemon) }} disabled={busy !== null}>
-                  Confirm reset (stops and deletes data)
-                </Button>
-                <Button size="xs" variant="ghost" onPress={() => set(daemonConfirmReset, null)}>
-                  Cancel
-                </Button>
-              </>
-            ) : (
-              <Button size="xs" variant="ghost" tone="danger" icon="delete" onPress={() => set(daemonConfirmReset, daemon.id)} disabled={busy !== null}>
-                Reset data
-              </Button>
-            )
+            <ConfirmButton
+              confirmKey={`daemon-reset:${daemon.id}`}
+              label="Reset data"
+              confirmLabel="Confirm reset (stops and deletes data)"
+              icon="delete"
+              tone="danger"
+              disabled={busy !== null}
+              onConfirm={() => runDaemonAction('resetData', daemon)}
+            />
           ) : null}
           {canEnable && daemon.kind !== 'mise' ? (
             daemon.disabled ? (
@@ -232,9 +232,8 @@ function DaemonCard({ daemon }: { daemon: DaemonView }) {
               Definition
             </Button>
           ) : null}
-        </Row>
       </Row>
-    </Stack>
+    </ItemCard>
   )
 }
 
@@ -242,7 +241,7 @@ function DaemonSection({ title, daemons, open = true }: { title: string; daemons
   if (!daemons.length) return null
   return (
     <Collapsible title={`${tr(title)} · ${daemons.length}`} defaultOpen={open}>
-      <Stack gap="md">
+      <Stack gap="sm">
         {daemons.map((daemon) => (
           <DaemonCard key={daemon.id} daemon={daemon} />
         ))}
@@ -256,7 +255,8 @@ function GroupCard({ group, state }: { group: DaemonGroupView; state: DaemonsSta
   const members = state.daemons.filter((daemon) => group.members.includes(daemon.name) || group.members.includes(daemon.id))
   const running = members.filter(isActive).length
   return (
-    <Row justify="between" align="center" gap="sm" wrap>
+    <ItemCard>
+      <Row justify="between" align="center" gap="sm" wrap>
       <Stack gap="none">
         <Text weight="medium" size="sm">
           {group.name} <Badge tone={running ? 'success' : 'neutral'}>{running}/{members.length || group.members.length} running</Badge>{' '}
@@ -277,7 +277,8 @@ function GroupCard({ group, state }: { group: DaemonGroupView; state: DaemonsSta
           Restart group
         </Button>
       </Row>
-    </Row>
+      </Row>
+    </ItemCard>
   )
 }
 
@@ -293,10 +294,15 @@ export default function DaemonsTab() {
   return (
     <Stack gap="md">
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadDaemons(); await loadDashboardAndCounts() })} disabled={read(daemonsLoading)}>
-          Refresh
-        </Button>
-        <Button variant="outline" icon="play" onPress={() => void runAll('start')} disabled={busy !== null || !projectDaemons.length}>
+        <IconButton
+          icon="refresh"
+          label="Refresh daemons"
+          tooltip="Refresh daemons"
+          variant="outline"
+          disabled={read(daemonsLoading)}
+          onPress={() => void action(async () => { await loadDaemons(); await loadDashboardAndCounts() })}
+        />
+        <Button icon="play" onPress={() => void runAll('start')} disabled={busy !== null || !projectDaemons.length}>
           Start project daemons
         </Button>
         <Button variant="outline" icon="stop" onPress={() => void runAll('stop')} disabled={busy !== null || !projectDaemons.length}>
@@ -308,12 +314,26 @@ export default function DaemonsTab() {
         <Button variant="ghost" icon="globe" onPress={() => void openWebUi()} disabled={busy !== null || !state?.webUi}>
           pitchfork Web UI
         </Button>
-        <Text muted size="xs">
-          {tr('{running} running', { running: summary.running })}
-          {summary.failed ? ` · ${tr('{failed} failed', { failed: summary.failed })}` : ''}
-        </Text>
       </Row>
-      {read(daemonsLoading) ? <LoadingLine label="Inspecting mise and pitchfork daemons…" /> : null}
+      <Row gap="xs" align="center" wrap>
+        <Badge tone={summary.running ? 'success' : 'neutral'}>{tr('{running} running', { running: summary.running })}</Badge>
+        {summary.failed ? <Badge tone="danger">{tr('{failed} failed', { failed: summary.failed })}</Badge> : null}
+        {state ? <Badge tone={state.supervisor === 'up' ? 'success' : 'neutral'}>{tr('supervisor {state}', { state: state.supervisor })}</Badge> : null}
+      </Row>
+      {read(daemonsLoading) && state ? <LoadingLine label="Inspecting mise and pitchfork daemons…" /> : null}
+      {read(daemonsLoading) && !state ? <LoadingBlock label="Inspecting mise and pitchfork daemons…" rows={3} /> : null}
+      {read(daemonsError) ? (
+        <Callout tone="warning" title="Could not read daemon status">
+          <Stack gap="xs">
+            <Text size="sm">{read(daemonsError)}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void action(async () => { await loadDaemons(); await loadDashboardAndCounts() })} disabled={read(daemonsLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {state?.error ? (
         <Callout tone="warning" title="Daemon status">
           <Text size="sm">{state.error}</Text>
@@ -345,11 +365,16 @@ export default function DaemonsTab() {
       ) : null}
       {projectDaemons.length ? (
         <DaemonSection title="Daemons" daemons={projectDaemons} />
-      ) : state && !read(daemonsLoading) ? (
+      ) : state && !read(daemonsLoading) && !read(daemonsError) ? (
         <EmptyHint
+          icon="database"
           title="No daemons declared in this project"
           description="Declare [daemons.<name>] in mise.toml (with experimental = true) or in pitchfork.toml. Global pitchfork daemons appear below when configured."
-        />
+        >
+          <Button size="xs" variant="outline" icon="file-text" onPress={() => void openFile('mise.toml')}>
+            Open mise.toml
+          </Button>
+        </EmptyHint>
       ) : null}
       {state?.groups.length ? (
         <Collapsible title={`${tr('Groups')} · ${state.groups.length}`} defaultOpen={true}>

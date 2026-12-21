@@ -1,13 +1,14 @@
 // Components panel entry. Orca compiles the TSX on load; there is no build step.
 import {
   Badge,
+  Box,
   Button,
   Callout,
   Heading,
   IconButton,
   Row,
   Select,
-  Spinner,
+  Skeleton,
   Stack,
   Tab,
   Tabs,
@@ -25,7 +26,7 @@ import ProjectsTab from './ui/projects-tab'
 import SettingsTab from './ui/settings-tab'
 import TasksTab from './ui/tasks-tab'
 import ToolsTab from './ui/tools-tab'
-import { NoticeBar, openFile } from './ui/common'
+import { LoadingBlock, NoticeBar, openFile } from './ui/common'
 import {
   action,
   activeTab,
@@ -103,6 +104,35 @@ function switchTab(tab: TabId): void {
   void loadTab(tab).then(() => loadDashboardCounts())
 }
 
+function OverviewMetric({
+  tab,
+  icon,
+  label,
+  tone,
+  active,
+  onPress,
+}: {
+  tab: TabId
+  icon: 'package' | 'play' | 'globe' | 'database' | 'rocket'
+  label: string
+  tone?: 'neutral' | 'accent' | 'success' | 'warning' | 'danger'
+  active: boolean
+  onPress: (tab: TabId) => void
+}) {
+  return (
+    <Button
+      size="xs"
+      variant={active ? 'outline' : 'ghost'}
+      tone={tone}
+      icon={icon}
+      tooltip={tr('Open {section}', { section: label })}
+      onPress={() => onPress(tab)}
+    >
+      {label}
+    </Button>
+  )
+}
+
 export default function Panel() {
   const data = read(dashboard)
   const loading = read(dashboardLoading)
@@ -117,44 +147,104 @@ export default function Panel() {
   const updateInfo = data?.update
   const canUpdate = Boolean(updateInfo?.selfUpdateAvailable || updateInfo?.command?.length || updateInfo?.commandText)
   const showUpdate = Boolean(version?.newVersionAvailable && version.latest && data?.ignoredVersion !== version.latest)
+  const counts = data?.counts
+  const showSummary = Boolean(data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval)
   return (
     <Stack gap="md">
-      <Row justify="between" align="center" gap="sm" wrap>
-        <Row gap="xs" align="center">
-          <Heading level={2}>mise (Unofficial)</Heading>
-          {version?.current ? <Badge tone="neutral">v{version.current}</Badge> : null}
-          {data?.mise.workspaceBinary ? <Badge tone={data.mise.approved ? 'success' : 'warning'}>{data.mise.approved ? 'workspace binary approved' : 'workspace binary'}</Badge> : null}
+      <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
+        <Row justify="between" align="center" gap="sm" wrap>
+          <Row gap="xs" align="center" wrap>
+            <Heading level={2}>mise (Unofficial)</Heading>
+            {version?.current ? <Badge tone="neutral">v{version.current}</Badge> : null}
+            {data?.mise.workspaceBinary ? <Badge tone={data.mise.approved ? 'success' : 'warning'}>{data.mise.approved ? 'workspace binary approved' : 'workspace binary'}</Badge> : null}
+          </Row>
+          <Row gap="xs" align="center">
+            {workspaceOptions.length > 1 ? (
+              <Select
+                label="Workspace"
+                labelHidden
+                value={workspaceValue}
+                options={workspaceOptions}
+                onChange={(value) => {
+                  set(selectedWorkspaceId, value)
+                  void loadDashboardAndActiveTab()
+                }}
+              />
+            ) : null}
+            <IconButton icon="refresh" label="Refresh mise data" tooltip="Refresh mise data" variant="outline" onPress={() => refreshCurrentTab()} />
+          </Row>
         </Row>
-        <Row gap="xs" align="center">
-          {workspaceOptions.length > 1 ? (
-            <Select
-              label="Workspace"
-              labelHidden
-              value={workspaceValue}
-              options={workspaceOptions}
-              onChange={(value) => {
-                set(selectedWorkspaceId, value)
-                void loadDashboardAndActiveTab()
-              }}
-            />
-          ) : null}
-          <IconButton icon="refresh" label="Refresh mise data" tooltip="Refresh mise data" variant="outline" onPress={() => refreshCurrentTab()} />
-        </Row>
-      </Row>
-      {data?.workspace ? (
-        <Text muted size="xs">
-          {data.workspace.name}
-          {data.workspace.branch ? ` · ${data.workspace.branch}` : ''} · {data.workspace.path}
-        </Text>
-      ) : null}
+        {data?.workspace ? (
+          <Row gap="xs" align="center" wrap>
+            <Badge tone="neutral">{data.workspace.name}</Badge>
+            {data.workspace.branch ? <Badge tone="neutral">{data.workspace.branch}</Badge> : null}
+            <Box grow minWidth={0}>
+              <Text muted size="xs" truncate>
+                {data.workspace.path}
+              </Text>
+            </Box>
+          </Row>
+        ) : null}
+        {showSummary ? (
+          <Box direction="row" gap="xs" align="center" wrap minHeight={30}>
+            {data?.summaryPending ? (
+              <>
+                <Skeleton shape="text" label="Loading mise overview" />
+                <Text muted size="xs">
+                  Loading overview…
+                </Text>
+              </>
+            ) : counts ? (
+              <>
+                <OverviewMetric
+                  tab="tools"
+                  icon="package"
+                  label={`${plural('{count} tool', '{count} tools', counts.tools)}${counts.missingTools ? ` · ${tr('{count} missing', { count: counts.missingTools })}` : ''}`}
+                  tone={counts.missingTools ? 'warning' : 'neutral'}
+                  active={tab === 'tools'}
+                  onPress={switchTab}
+                />
+                <OverviewMetric
+                  tab="tasks"
+                  icon="play"
+                  label={plural('{count} task', '{count} tasks', counts.tasks)}
+                  active={tab === 'tasks'}
+                  onPress={switchTab}
+                />
+                <OverviewMetric
+                  tab="env"
+                  icon="globe"
+                  label={plural('{count} env var', '{count} env vars', counts.env)}
+                  active={tab === 'env'}
+                  onPress={switchTab}
+                />
+                <OverviewMetric
+                  tab="daemons"
+                  icon="database"
+                  label={`${plural('{count} daemon running', '{count} daemons running', counts.daemonsRunning)}${counts.daemonsFailed ? ` · ${tr('{count} failed', { count: counts.daemonsFailed })}` : ''}`}
+                  tone={counts.daemonsFailed ? 'danger' : counts.daemonsRunning ? 'success' : 'neutral'}
+                  active={tab === 'daemons'}
+                  onPress={switchTab}
+                />
+                {counts.bootstrapPending ? (
+                  <OverviewMetric
+                    tab="bootstrap"
+                    icon="rocket"
+                    label={plural('{count} bootstrap pending', '{count} bootstrap pending', counts.bootstrapPending)}
+                    tone="warning"
+                    active={tab === 'bootstrap'}
+                    onPress={switchTab}
+                  />
+                ) : null}
+              </>
+            ) : null}
+          </Box>
+        ) : null}
+      </Box>
       {loading && !data ? (
-        <Row gap="sm" align="center">
-          <Spinner label="Loading mise data" />
-          <Text muted size="sm">
-            Loading mise data…
-          </Text>
-        </Row>
+        <LoadingBlock label="Loading mise data…" rows={2} />
       ) : null}
+      <NoticeBar />
       {data && !data.enabled ? (
         <Callout tone="warning" title="mise plugin is disabled">
           <Text size="sm">Turn `enable` back on in Orca Settings → Plugins → mise to use tools, tasks, environments and daemons.</Text>
@@ -268,7 +358,6 @@ export default function Panel() {
           </Stack>
         </Callout>
       ) : null}
-      <NoticeBar />
       {data?.workspace && data.mise.found && !data.mise.needsApproval && data.enabled ? (
         <Tabs
           label={tr('mise sections')}
@@ -301,16 +390,6 @@ export default function Panel() {
             <SettingsTab />
           </Tab>
         </Tabs>
-      ) : null}
-      {data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval && !data.summaryPending ? (
-        <Text muted size="xs">
-          {tr('mise plugin · {tools} tools · {tasks} tasks · {envs} env vars', {
-            tools: data.counts.tools,
-            tasks: data.counts.tasks,
-            envs: data.counts.env,
-          })}
-          {data.counts.daemonsRunning ? plural(' · {count} daemon running', ' · {count} daemons running', data.counts.daemonsRunning) : ''}
-        </Text>
       ) : null}
     </Stack>
   )

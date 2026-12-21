@@ -18,6 +18,7 @@ import {
   List as OrcaList,
   ListItem as OrcaListItem,
   Select as OrcaSelect,
+  Skeleton as OrcaSkeleton,
   Spinner as OrcaSpinner,
   Switch as OrcaSwitch,
   Table as OrcaTable,
@@ -40,6 +41,7 @@ import {
   type ListProps,
   type OrcaNode,
   type SelectProps,
+  type SkeletonProps,
   type SpinnerProps,
   type SwitchProps,
   type TableProps,
@@ -122,8 +124,14 @@ export function IconButton(props: IconButtonProps) {
 }
 
 export function Callout(props: CalloutProps) {
+  const toneIcon = props.icon ?? (
+    props.tone === 'danger' ? 'error'
+      : props.tone === 'warning' ? 'warning'
+        : props.tone === 'success' ? 'check'
+          : 'info'
+  )
   return (
-    <OrcaCallout {...props} title={trOr(props.title)}>
+    <OrcaCallout {...props} icon={toneIcon} title={trOr(props.title)}>
       {tn(props.children)}
     </OrcaCallout>
   )
@@ -221,6 +229,10 @@ export function KeyValue(props: KeyValueProps) {
 
 export function Spinner(props: SpinnerProps) {
   return <OrcaSpinner {...props} label={trOr(props.label) ?? ''} />
+}
+
+export function Skeleton(props: SkeletonProps) {
+  return <OrcaSkeleton {...props} label={trOr(props.label)} />
 }
 
 export function EmptyState(props: EmptyStateProps) {

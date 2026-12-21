@@ -1,5 +1,6 @@
 import {
   Badge,
+  Box,
   Button,
   Callout,
   Collapsible,
@@ -15,7 +16,7 @@ import {
   type TableRow,
 } from './i18n-ui'
 import type { ProjectEntryView } from '../core/types'
-import { EmptyHint, LoadingLine, openFile } from './common'
+import { ConfirmButton, EmptyHint, LoadingBlock, LoadingLine, SearchRow, openFile, shortPath } from './common'
 import { tr } from './i18n'
 import {
   action,
@@ -25,6 +26,7 @@ import {
   projectChecksError,
   projectChecksLoading,
   projectsData,
+  projectsError,
   projectsLoading,
   projectsSearch,
   request,
@@ -109,9 +111,9 @@ function ProjectCard({ project }: { project: ProjectEntryView }) {
         ) : null}
         <Row gap="xs" wrap>
           {project.configs.map((config) => (
-            <Button key={config.path} size="xs" variant="outline" icon="file-text" onPress={() => void openFile(config.path)}>
+            <Button key={config.path} size="xs" variant="outline" icon="file-text" tooltip={config.path} onPress={() => void openFile(config.path)}>
               {config.idiomatic ? `(${tr('idiomatic')}) ` : ''}
-              {config.path}
+              {shortPath(config.path, 2)}
             </Button>
           ))}
         </Row>
@@ -157,22 +159,39 @@ export default function ProjectsTab() {
   const checks = read(projectChecks)
   return (
     <Stack gap="md">
-      <Row gap="xs" align="end" wrap>
-        <Input label="Search projects" labelHidden placeholder="Filter by path, config or tool" value={read(projectsSearch)} onChange={(value) => set(projectsSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void loadProjects()} disabled={read(projectsLoading)}>
-          Refresh
-        </Button>
+      <SearchRow
+        label="Search projects"
+        placeholder="Filter by path, config or tool"
+        value={read(projectsSearch)}
+        onChange={(value) => set(projectsSearch, value)}
+        onRefresh={() => void loadProjects()}
+        refreshing={read(projectsLoading)}
+        refreshLabel="Refresh projects"
+      >
         <Button variant="outline" icon="check" onPress={() => void runChecks()} disabled={read(projectChecksLoading)}>
           Run project checks
         </Button>
-      </Row>
+      </SearchRow>
       <Row gap="xs" align="end" wrap>
         <Input label="Scan folder" labelHidden placeholder="Add a folder to scan recursively for mise configs" value={read(scanDirInput)} onChange={(value) => set(scanDirInput, value)} onSubmit={() => void addScanDir()} />
         <Button variant="outline" icon="add" onPress={() => void addScanDir()} disabled={read(scanLoading)}>
           Scan folder
         </Button>
       </Row>
-      {read(projectsLoading) ? <LoadingLine label="Scanning mise projects and config files…" /> : null}
+      {read(projectsLoading) && data ? <LoadingLine label="Scanning mise projects and config files…" /> : null}
+      {read(projectsLoading) && !data ? <LoadingBlock label="Scanning mise projects and config files…" rows={3} /> : null}
+      {read(projectsError) ? (
+        <Callout tone="warning" title="Could not read projects">
+          <Stack gap="xs">
+            <Text size="sm">{read(projectsError)}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void loadProjects()} disabled={read(projectsLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {data?.error ? (
         <Callout tone="warning" title="Could not list all projects">
           <Text size="sm">{data.error}</Text>
@@ -184,12 +203,18 @@ export default function ProjectsTab() {
             Scan folders
           </Text>
           {data.scanDirectories.map((dir) => (
-            <Row key={dir} justify="between" align="center" gap="sm">
+            <Box key={dir} direction="row" justify="between" align="center" gap="sm" wrap padding="sm" border radius="md" background="card">
               <Text size="sm">{dir}</Text>
-              <Button size="xs" variant="ghost" tone="danger" icon="delete" onPress={() => void removeScanDir(dir)} disabled={read(scanLoading)}>
-                Remove
-              </Button>
-            </Row>
+              <ConfirmButton
+                confirmKey={`project-scan-dir:${dir}`}
+                label="Remove"
+                confirmLabel="Confirm remove"
+                icon="delete"
+                tone="danger"
+                disabled={read(scanLoading)}
+                onConfirm={() => removeScanDir(dir)}
+              />
+            </Box>
           ))}
         </Stack>
       ) : null}
@@ -241,11 +266,24 @@ export default function ProjectsTab() {
             <ProjectCard key={project.rootDir} project={project} />
           ))}
         </Stack>
-      ) : data && !read(projectsLoading) ? (
+      ) : data && !data.error && !read(projectsLoading) && !read(projectsError) ? (
         <EmptyHint
+          icon="folder"
           title={query ? 'No projects match the search' : 'No mise projects found'}
-          description="Open a workspace with mise.toml or add a scan folder to find projects across your machine."
-        />
+          description={query
+            ? 'Try a different path, config or tool name, or clear the search.'
+            : 'Open a workspace with mise.toml or add a scan folder to find projects across your machine.'}
+        >
+          {query ? (
+            <Button size="xs" variant="outline" onPress={() => set(projectsSearch, '')}>
+              Clear search
+            </Button>
+          ) : (
+            <Button size="xs" variant="outline" icon="refresh" onPress={() => void loadProjects()}>
+              Refresh
+            </Button>
+          )}
+        </EmptyHint>
       ) : null}
       {configRows.length ? (
         <Collapsible title={`All config files · ${configRows.length}`} defaultOpen={false}>
@@ -262,11 +300,11 @@ export default function ProjectsTab() {
           />
         </Collapsible>
       ) : null}
-      <Callout tone="neutral" title="How projects are found">
+      <Collapsible title="How projects are found" defaultOpen={false}>
         <Text muted size="xs">
           Config files come from mise's loaded configs in each local workspace, `mise ls --all-sources`, idiomatic files in the workspace root, and folders you add above. Project checks run `mise doctor project` and require mise 2026.9.6+.
         </Text>
-      </Callout>
+      </Collapsible>
     </Stack>
   )
 }

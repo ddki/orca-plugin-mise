@@ -106,6 +106,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | mise dirs (data/config/cache/state/shims) | ✅ Settings tab |
 | Paranoid mode trust (`--show`, optional auto trust off by default, `editor.save.before` own edits) | ✅ panel banner + Tasks-tab trust prompt/rescan + `workspace.trust` + hook |
 | Explicit mise data/config/cache/state/shims directory settings (no OS/parent env scraping) | ✅ plugin settings → `MISE_*` env |
+| UI/UX design system (header metrics, card lists, skeletons, EmptyState actions, inline destructive confirms, error Retry, zh-CN) | ✅ panel + all 7 tabs |
 | Approval for a mise binary inside the workspace (content-hash bound) | ✅ panel approval, storage-backed |
 | Logs output | ✅ plugin logs in Settings + `mise.openLogs` command |
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |

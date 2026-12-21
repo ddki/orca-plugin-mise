@@ -16,7 +16,7 @@ import {
   set,
 } from './i18n-ui'
 import type { EnvView } from '../core/types'
-import { EmptyHint, LoadingLine, openFile } from './common'
+import { EmptyHint, ItemCard, LoadingBlock, LoadingLine, SearchRow, openFile } from './common'
 import { plural, tr } from './i18n'
 import {
   action,
@@ -30,6 +30,7 @@ import {
   envProjects,
   envSearch,
   envs,
+  envsError,
   envsLoading,
   loadDashboardAndCounts,
   loadEnvs,
@@ -107,7 +108,7 @@ function EnvRow({ env }: { env: EnvView }) {
   const revealed = isRevealed(env)
   const hasValue = Boolean(env.value)
   return (
-    <Box direction="column" gap="xs" padding="sm" border radius="md">
+    <ItemCard selected={selected}>
       <Row justify="between" align="center" gap="sm" wrap>
         <Row gap="xs" align="center" wrap>
           <Text weight="semibold" size="sm">
@@ -115,7 +116,7 @@ function EnvRow({ env }: { env: EnvView }) {
           </Text>
           {env.tool ? <Badge tone="neutral">{env.tool}</Badge> : null}
           {env.projectLabel ? <Badge tone="neutral">{env.projectLabel}</Badge> : null}
-          {hasValue && !revealed ? <Badge tone="warning">hidden</Badge> : null}
+          {hasValue && !revealed ? <Badge tone="neutral">hidden</Badge> : null}
         </Row>
         <Button size="xs" variant="ghost" icon="info" onPress={() => set(envSelected, selected ? null : key)}>
           {selected ? 'Hide details' : 'Details'}
@@ -142,12 +143,8 @@ function EnvRow({ env }: { env: EnvView }) {
           </Button>
         )}
       </Row>
-      {env.source ? (
-        <Text muted size="xs">
-          {env.source}
-        </Text>
-      ) : null}
-    </Box>
+      {selected ? <SelectedEnvDetail env={env} /> : null}
+    </ItemCard>
   )
 }
 
@@ -262,23 +259,28 @@ function SelectedEnvDetail({ env }: { env: EnvView }) {
 export default function EnvTab() {
   const query = read(envSearch).trim().toLowerCase()
   const all = read(envs)
+  const error = read(envsError)
   const list = all.filter((env) => {
     if (!query) return true
     return `${env.name} ${env.value} ${env.tool ?? ''} ${env.source ?? ''} ${env.projectLabel ?? ''}`.toLowerCase().includes(query)
   })
-  const roots = Array.from(new Set(all.map((env) => env.source ?? '')))
-  const selectedKey = read(envSelected)
-  const selected = all.find((env) => envKey(env) === selectedKey)
+  const roots = Array.from(new Set(all.map((env) => env.source).filter((source): source is string => Boolean(source))))
   return (
     <Stack gap="md">
-      <Row gap="xs" align="end" wrap>
-        <Input label="Search environment" labelHidden placeholder="Filter by name, value, tool or source" value={read(envSearch)} onChange={(value) => set(envSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadEnvs(); await loadDashboardAndCounts() })} disabled={read(envsLoading)}>
-          Refresh
-        </Button>
-        <Button variant="outline" icon="add" onPress={() => set(envFormOpen, !read(envFormOpen))}>
+      <SearchRow
+        label="Search environment"
+        placeholder="Filter by name, value, tool or source"
+        value={read(envSearch)}
+        onChange={(value) => set(envSearch, value)}
+        onRefresh={() => void action(async () => { await loadEnvs(); await loadDashboardAndCounts() })}
+        refreshing={read(envsLoading)}
+        refreshLabel="Refresh env vars"
+      >
+        <Button icon="add" onPress={() => set(envFormOpen, !read(envFormOpen))}>
           Add variable
         </Button>
+      </SearchRow>
+      <Row gap="xs" align="center" wrap>
         <Button variant="outline" icon={read(showEnvValues) ? 'close' : 'search'} onPress={() => set(showEnvValues, !read(showEnvValues))}>
           {read(showEnvValues) ? 'Hide values' : 'Show values'}
         </Button>
@@ -306,14 +308,27 @@ export default function EnvTab() {
         </Text>
       </Row>
       <EnvForm />
-      {read(envsLoading) ? <LoadingLine label="Reading mise environment…" /> : null}
+      {read(envsLoading) && all.length ? <LoadingLine label="Reading mise environment…" /> : null}
+      {read(envsLoading) && !all.length ? <LoadingBlock label="Reading mise environment…" rows={3} /> : null}
+      {error ? (
+        <Callout tone="warning" title="Could not read mise environment">
+          <Stack gap="xs">
+            <Text size="sm">{error}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void action(async () => { await loadEnvs(); await loadDashboardAndCounts() })} disabled={read(envsLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {read(pathOpen) ? (
-        <Stack gap="xs">
+        <Box direction="column" gap="xs" padding="sm" border radius="md" background="card">
           <Text muted size="xs">
             PATH from mise env
           </Text>
           <CodeView code={read(envPath) ?? 'mise did not report a PATH variable'} language="text" maxHeight="sm" wrap />
-        </Stack>
+        </Box>
       ) : null}
       {list.length ? (
         <Stack gap="xs">
@@ -321,13 +336,25 @@ export default function EnvTab() {
             <EnvRow key={envKey(env)} env={env} />
           ))}
         </Stack>
-      ) : !read(envsLoading) ? (
+      ) : !read(envsLoading) && !error ? (
         <EmptyHint
-          title="No mise environment variables found"
-          description="Add [env] entries to mise.toml, or use Add variable to set one with mise set."
-        />
+          icon="globe"
+          title={all.length ? 'No variables match the search' : 'No mise environment variables found'}
+          description={all.length
+            ? 'Try a different name, value, tool or source, or clear the search.'
+            : 'Add [env] entries to mise.toml, or use Add variable to set one with mise set.'}
+        >
+          {all.length ? (
+            <Button size="xs" variant="outline" onPress={() => set(envSearch, '')}>
+              Clear search
+            </Button>
+          ) : (
+            <Button size="xs" icon="add" onPress={() => set(envFormOpen, true)}>
+              Add variable
+            </Button>
+          )}
+        </EmptyHint>
       ) : null}
-      {selected ? <SelectedEnvDetail env={selected} /> : null}
       {read(envProjects).length ? (
         <Stack gap="sm">
           <Text weight="medium" size="sm">
@@ -344,7 +371,10 @@ export default function EnvTab() {
           ))}
         </Stack>
       ) : null}
-      <Callout tone="neutral" title={plural('{count} source file', '{count} source files', roots.length)}>
+      <Callout
+        tone="neutral"
+        title={roots.length ? plural('{count} source file', '{count} source files', roots.length) : 'Environment values'}
+      >
         <Text muted size="xs">
           Click a masked value to show or hide it. Click a source file to open the mise config or env file that defines the variable.
         </Text>

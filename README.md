@@ -90,6 +90,7 @@ running/failed daemon counts.
   **Settings → MCP servers → From plugins**, where you choose the agents and workspaces
   that get them. `mise mcp` exposes project environment values (secrets included) and can
   run tasks, so enable it only for projects and agents you trust.
+
 - **Syntax highlighting.** The plugin contributes grammars for mise TOML files
   (`mise.toml`, `.mise.toml`, `mise.local.toml`, env/platform variants, `mise.lock`,
   `pitchfork.toml`), `.tool-versions` and `.usage.kdl`.
@@ -144,6 +145,19 @@ running/failed daemon counts.
 - **Tools.** Selecting a tool opens a focused detail view with install/upgrade/
   uninstall/open-config actions at the top and binary paths below; **Back to tools**
   returns to the list.
+
+### Interface design
+
+- The panel opens with a compact workspace card and clickable overview metrics
+  (tools, tasks, env vars, daemons, bootstrap) that switch tabs directly.
+- Tabs share one visual language: search + icon refresh toolbars, primary and secondary
+  action rows, card-style lists, inline confirmation for destructive actions, skeleton
+  loading states, actionable empty states, and error callouts with Retry.
+- Details stay in context: tool/task details open as focused views, environment details
+  expand inline under the selected variable, and task graph/affected/template panels
+  open above the task list.
+- All surfaces use Orca's semantic theme tokens and components (no hardcoded colors or
+  emoji icons); new UI copy is localized in English and Simplified Chinese.
 
 ## Commands
 

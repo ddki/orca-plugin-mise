@@ -1,5 +1,29 @@
 # Changelog
 
+## 1.2.0
+
+- Major UI/UX overhaul guided by the `ui-ux-pro-max` design rules:
+  - New compact panel header card with workspace badges, stable overview metrics
+    (tools/tasks/env/daemons/bootstrap) that switch tabs, and notices shown at the top.
+  - Unified card surfaces, search toolbars with icon refresh, clear primary/secondary
+    action hierarchy, `EmptyState` recovery actions, skeleton loading blocks, and error
+    callouts with Retry across tabs.
+  - Tools: card list with status badges and quick Install, focused detail header,
+    collapsible tool details, outdated updates as actionable cards, busy states, and
+    inline confirmation for Uninstall, Remove from config and Prune.
+  - Tasks: dependency graph, affected tasks and templates now open above the task list;
+    required-argument validation before running; cache clear confirmation; task-info
+    Retry; readable cache sizes and short source paths.
+  - Env: row details expand inline under the selected variable instead of at the bottom
+    of the page; cleaner row layout while keeping value reveal and source/line opens.
+  - Daemons: card layout with lifecycle actions separated from secondary actions,
+    summary badges, and shared reset confirmation.
+  - Bootstrap, Projects and Settings: compact toolbars/status badges, search empty
+    states, scan-folder removal confirmation, collapsible discovery help, diagnostics
+    Retry, and fixed the Trust config files button to appear for untrusted configs.
+  - Callouts use consistent tone icons; all new UI strings have Simplified Chinese
+    translations.
+
 ## 1.1.3
 
 - Remove the parent/OS environment scraping added in 1.1.2 so the plugin complies with

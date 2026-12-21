@@ -1,6 +1,5 @@
 import {
   Badge,
-  Box,
   Button,
   Callout,
   Checkbox,
@@ -23,7 +22,17 @@ import {
   type TreeItem,
 } from './i18n-ui'
 import type { TaskInfo, TaskSummary, TaskTemplateInfo } from '../core/types'
-import { EmptyHint, LoadingLine, openFile } from './common'
+import {
+  ConfirmButton,
+  EmptyHint,
+  ItemCard,
+  LoadingBlock,
+  LoadingLine,
+  SearchRow,
+  formatBytes,
+  openFile,
+  shortPath,
+} from './common'
 import { tr } from './i18n'
 import {
   action,
@@ -153,6 +162,15 @@ async function loadTaskDetail(name: string): Promise<void> {
 async function runSelected(mode: 'run' | 'watch' | 'off' | 'force'): Promise<void> {
   const name = read(taskSelected)
   if (!name) return
+  const info = read(taskInfo)?.info
+  if (info) {
+    for (const arg of info.usageSpec.args) {
+      if (arg.required && !(read(taskArgValues)[arg.name] ?? '').trim()) {
+        setNotice(tr('Required argument: {name}', { name: arg.name }), 'warning')
+        return
+      }
+    }
+  }
   set(taskRunning, true)
   try {
     await action(async () => {
@@ -410,7 +428,6 @@ function TaskDetail() {
         <Button
           size="xs"
           variant="ghost"
-          icon="next"
           onPress={() => {
             set(taskSelected, null)
             set(taskInfo, null)
@@ -436,7 +453,7 @@ function TaskDetail() {
           ) : null}
         </Row>
       </Row>
-      <Box direction="column" gap="xs" padding="sm" border radius="md" background="muted">
+      <ItemCard muted>
         <Row gap="xs" align="center" wrap>
           <Text weight="semibold" size="md">
             {name}
@@ -461,16 +478,23 @@ function TaskDetail() {
             {source}
           </Text>
         ) : null}
-      </Box>
+      </ItemCard>
       {read(taskInfoLoading) ? <LoadingLine label="Reading task info…" /> : null}
       {detail?.error ? (
         <Callout tone="warning" title="Could not read task info">
-          <Text size="sm">{detail.error}</Text>
+          <Stack gap="xs">
+            <Text size="sm">{detail.error}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void loadTaskDetail(name)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
         </Callout>
       ) : null}
       <Row gap="xs" wrap>
         <Button icon="play" onPress={() => void runSelected('run')} disabled={read(taskRunning) || read(taskInfoLoading)}>
-          Run task
+          {read(taskRunning) ? 'Running…' : 'Run task'}
         </Button>
         <Button variant="outline" icon="activity" onPress={() => void runSelected('watch')} disabled={read(taskRunning) || read(taskInfoLoading)}>
           Watch
@@ -593,9 +617,15 @@ function TaskDetail() {
         <Button variant="ghost" icon="search" onPress={() => void explainCache()} disabled={read(taskExplainLoading)}>
           Explain cache key
         </Button>
-        <Button variant="ghost" tone="danger" icon="delete" onPress={() => void clearCache()} disabled={read(taskActionLoading)}>
-          Clear cache
-        </Button>
+        <ConfirmButton
+          confirmKey={`task-clear-cache:${name}`}
+          label="Clear cache"
+          confirmLabel="Confirm clear cache"
+          icon="delete"
+          tone="danger"
+          disabled={read(taskActionLoading)}
+          onConfirm={clearCache}
+        />
       </Row>
       {read(taskExplainLoading) ? <LoadingLine label="Explaining cache key…" /> : null}
       {read(taskExplain) ? (
@@ -625,7 +655,7 @@ function TaskDetail() {
               cells: {
                 key: entry.key,
                 current: entry.current ? 'yes' : 'no',
-                size: `${entry.size_bytes} B`,
+                size: formatBytes(entry.size_bytes),
                 outputs: entry.outputs.join(', '),
               },
             }))}
@@ -672,9 +702,11 @@ function GraphSection() {
             {graph.tasks.length ? (
               <Tree label="Task dependency tree" items={treeItems} defaultExpanded={[listedTasks[0]?.name ?? '']} maxHeight="lg" />
             ) : (
-              <Text muted size="sm">
-                No tasks to graph.
-              </Text>
+              <EmptyHint
+                icon="branch"
+                title="No tasks to graph"
+                description="Add tasks to mise.toml or file tasks and reopen the dependency graph."
+              />
             )}
             <Button size="xs" variant="ghost" onPress={() => set(taskGraphOpen, false)}>
               Close graph
@@ -733,7 +765,7 @@ function AffectedSection() {
                   Affected projects
                 </Text>
                 {projects.map((project) => (
-                  <Box key={project.id || project.root} direction="column" gap="none" padding="sm" border radius="md">
+                  <ItemCard key={project.id || project.root}>
                     <Text size="sm" weight="medium">
                       {project.root ? `//${project.root}` : '// (monorepo root)'}
                     </Text>
@@ -742,14 +774,15 @@ function AffectedSection() {
                         {project.reasons.map((reason) => (reason.path ? `${reason.type}: ${reason.path}` : reason.type)).join(', ')}
                       </Text>
                     ) : null}
-                  </Box>
+                  </ItemCard>
                 ))}
               </Stack>
             ) : null}
             {choices.length ? (
               <Stack gap="xs">
                 {choices.map((choice) => (
-                  <Box key={choice.name} direction="row" justify="between" align="center" gap="sm" padding="sm" border radius="md" wrap>
+                  <ItemCard key={choice.name}>
+                    <Row justify="between" align="center" gap="sm" wrap>
                     <Stack gap="none">
                       <Text weight="semibold" size="sm">
                         {choice.name}
@@ -768,7 +801,8 @@ function AffectedSection() {
                         Run affected
                       </Button>
                     </Row>
-                  </Box>
+                    </Row>
+                  </ItemCard>
                 ))}
               </Stack>
             ) : !projects.length ? (
@@ -814,9 +848,11 @@ function TemplatesSection() {
             </Row>
           ))
         ) : (
-          <Text muted size="sm">
-            No [task_templates.*] tables found in mise config files. Add one, or set `extends` on a task.
-          </Text>
+          <EmptyHint
+            icon="layers"
+            title="No task templates found"
+            description="No [task_templates.*] tables found in mise config files. Add one, or set `extends` on a task."
+          />
         )}
         <Button size="xs" variant="ghost" onPress={() => set(taskTemplatesOpen, false)}>
           Close
@@ -848,14 +884,20 @@ export default function TasksTab() {
   if (selectedTask) return <TaskDetail />
   return (
     <Stack gap="md">
-      <Row gap="xs" align="end" wrap>
-        <Input label="Search tasks" labelHidden placeholder="Filter by name, alias, description or source" value={read(tasksSearch)} onChange={(value) => set(tasksSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTasks(); await loadDashboardAndCounts() })} disabled={read(tasksLoading)}>
-          Refresh
-        </Button>
-        <Button variant="outline" icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
+      <SearchRow
+        label="Search tasks"
+        placeholder="Filter by name, alias, description or source"
+        value={read(tasksSearch)}
+        onChange={(value) => set(tasksSearch, value)}
+        onRefresh={() => void action(async () => { await loadTasks(); await loadDashboardAndCounts() })}
+        refreshing={read(tasksLoading)}
+        refreshLabel="Refresh tasks"
+      >
+        <Button icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
           New task
         </Button>
+      </SearchRow>
+      <Row gap="xs" align="center" wrap>
         <Button variant="outline" icon="branch" onPress={() => void loadGraph()} disabled={read(taskGraphLoading)}>
           Dependency graph
         </Button>
@@ -885,7 +927,8 @@ export default function TasksTab() {
         </Text>
       </Row>
       <CreateTaskForm />
-      {read(tasksLoading) ? <LoadingLine label="Reading mise tasks…" /> : null}
+      {read(tasksLoading) && all.length ? <LoadingLine label="Reading mise tasks…" /> : null}
+      {read(tasksLoading) && !all.length ? <LoadingBlock label="Reading mise tasks…" rows={3} /> : null}
       {untrusted.length && !all.length ? (
         <Callout tone="warning" title="Tasks are hidden because mise config files are not trusted">
           <Stack gap="xs">
@@ -930,6 +973,9 @@ export default function TasksTab() {
           </Stack>
         </Callout>
       ) : null}
+      <GraphSection />
+      <AffectedSection />
+      <TemplatesSection />
       {issueCount ? (
         <Collapsible
           title={tr(
@@ -963,10 +1009,16 @@ export default function TasksTab() {
       {filtered.length ? (
         <Stack gap="sm">
           {[...groups.entries()].map(([group, list]) => (
-            <Collapsible key={group} title={`${read(tasksGroupByProject) ? group : group || '.'} · ${list.length}`} defaultOpen={true}>
+            <Collapsible
+              key={group}
+              title={`${read(tasksGroupByProject) ? group : shortPath(group || '.', 2)} · ${list.length}`}
+              description={read(tasksGroupByProject) ? undefined : group}
+              defaultOpen={true}
+            >
               <Stack gap="xs">
                 {list.map((task) => (
-                  <Box key={task.name} direction="row" justify="between" align="center" gap="sm" padding="sm" border radius="md" wrap>
+                  <ItemCard key={task.name}>
+                    <Row justify="between" align="center" gap="sm" wrap>
                     <Stack gap="none">
                       <Row gap="xs" align="center" wrap>
                         <Text weight="semibold" size="sm">
@@ -983,7 +1035,7 @@ export default function TasksTab() {
                       ) : null}
                       <Text muted size="xs">
                         {task.projectLabel && read(tasksGroupByProject) ? `${task.projectLabel} · ` : ''}
-                        {task.source}
+                        {shortPath(task.source, 2)}
                       </Text>
                     </Stack>
                     <Row gap="xs" align="center">
@@ -994,7 +1046,8 @@ export default function TasksTab() {
                         Run
                       </Button>
                     </Row>
-                  </Box>
+                    </Row>
+                  </ItemCard>
                 ))}
               </Stack>
             </Collapsible>
@@ -1002,13 +1055,23 @@ export default function TasksTab() {
         </Stack>
       ) : !read(tasksLoading) && !error && !(untrusted.length && !all.length) ? (
         <EmptyHint
+          icon="play"
           title={all.length ? 'No tasks match the search' : 'No mise tasks found'}
-          description="Create a task with New task, or add [tasks.<name>] to mise.toml or a file in mise-tasks/."
-        />
+          description={all.length
+            ? 'Try a different task name, alias, description or source, or clear the search.'
+            : 'Create a task with New task, or add [tasks.<name>] to mise.toml or a file in mise-tasks/.'}
+        >
+          {all.length ? (
+            <Button size="xs" variant="outline" onPress={() => set(tasksSearch, '')}>
+              Clear search
+            </Button>
+          ) : (
+            <Button size="xs" icon="add" onPress={() => set(taskFormOpen, true)}>
+              New task
+            </Button>
+          )}
+        </EmptyHint>
       ) : null}
-      <GraphSection />
-      <AffectedSection />
-      <TemplatesSection />
     </Stack>
   )
 }

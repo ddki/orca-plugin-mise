@@ -350,3 +350,97 @@ test('tasks tab explains untrusted configs and rescans after trusting', async ()
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('overview metrics switch tabs and load the selected section', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tasks.list': {
+        tasks: [taskSummary],
+        monorepo: false,
+        supported: true,
+        templates: [],
+        validation: { tasks_validated: 1, errors: 0, warnings: 0, issues: [] },
+      },
+    },
+  })
+  const view = await mount(panel, { host })
+  await view.settled()
+  assert.ok(JSON.stringify(view.tree()).includes('3 tasks'))
+  await view.press({ text: '3 tasks' })
+  await view.settled()
+  assert.ok(host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.tasks.list')))
+  assert.ok(JSON.stringify(view.tree()).includes('Build the project'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('destructive tool prune requires inline confirmation', async () => {
+  const host = mockHost({ requests: mockRequests() })
+  const view = await mount(panel, { host })
+  await view.settled()
+  const pruneCalls = () => host.callsOf('plugin.request').filter((call) => JSON.stringify(call).includes('"action":"prune"')).length
+  assert.equal(pruneCalls(), 0)
+  await view.press({ text: 'Prune' })
+  await view.settled()
+  assert.equal(pruneCalls(), 0)
+  assert.ok(JSON.stringify(view.tree()).includes('Confirm prune'))
+  await view.press({ text: 'Confirm prune' })
+  await view.settled()
+  assert.ok(pruneCalls() >= 1)
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('task detail validates required arguments before running', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.tasks.list': {
+        tasks: [taskSummary],
+        monorepo: false,
+        supported: true,
+        templates: [],
+        validation: { tasks_validated: 1, errors: 0, warnings: 0, issues: [] },
+      },
+      'mise.tasks.info': taskInfo,
+      'mise.tasks.run': { terminalId: 'term-task', command: 'mise run build', message: 'Running task build' },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
+  await view.settled()
+  await view.press({ text: 'Details' })
+  await view.settled()
+  await view.press({ text: 'Run task' })
+  await view.settled()
+  assert.ok(!host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.tasks.run')))
+  assert.ok(JSON.stringify(view.tree()).includes('Required argument: target'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})
+
+test('env details expand inline and can be hidden again', async () => {
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.env.list': {
+        envs: [{ name: 'FOO', value: 'bar-baz', source: '/repo/mise.toml', line: 4, tool: 'mise' }],
+        pathValue: '/bin',
+        unparsed: [],
+      },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'env' } } })
+  await view.settled()
+  await view.press({ text: 'Details' })
+  await view.settled()
+  let tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Hide details'))
+  assert.ok(tree.includes('/repo/mise.toml:4'))
+  await view.press({ text: 'Hide details' })
+  await view.settled()
+  tree = JSON.stringify(view.tree())
+  assert.ok(!tree.includes('Hide details'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

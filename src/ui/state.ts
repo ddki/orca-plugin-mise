@@ -51,6 +51,7 @@ export const notice = atom<Notice | null>(null)
 export const tools = atom<ToolView[]>([])
 export const toolsAll = atom('toolsAll', false, { persist: 'plugin' })
 export const toolsLoading = atom(false)
+export const toolsError = atom<string | null>(null)
 export const toolsSearch = atom('')
 export const toolsUpdatedAt = atom(0)
 export const toolSelected = atom<string | null>(null)
@@ -127,6 +128,7 @@ export const taskTemplatesOpen = atom(false)
 
 export const envs = atom<EnvView[]>([])
 export const envsLoading = atom(false)
+export const envsError = atom<string | null>(null)
 export const envSearch = atom('')
 export const showEnvValues = atom('showEnvValues', false, { persist: 'plugin' })
 export const envIncludeMonorepo = atom('envIncludeMonorepo', true, { persist: 'plugin' })
@@ -139,6 +141,7 @@ export const envFormFile = atom('')
 
 export const daemonsState = atom<DaemonsState | null>(null)
 export const daemonsLoading = atom(false)
+export const daemonsError = atom<string | null>(null)
 export const daemonConfirmReset = atom<string | null>(null)
 export const daemonLogs = atom<Record<string, string>>({})
 
@@ -150,10 +153,12 @@ export const bootstrapData = atom<{
   error?: string
 } | null>(null)
 export const bootstrapLoading = atom(false)
+export const bootstrapError = atom<string | null>(null)
 export const bootstrapShowPending = atom(false)
 
 export const projectsData = atom<(MiseProjectsData & { error?: string }) | null>(null)
 export const projectsLoading = atom(false)
+export const projectsError = atom<string | null>(null)
 export const projectsSearch = atom('')
 export const scanDirInput = atom('')
 export const projectChecks = atom<MiseProjectChecksReport | null>(null)
@@ -169,6 +174,7 @@ export const settingsData = atom<{
   features: Record<string, boolean>
 } | null>(null)
 export const settingsLoading = atom(false)
+export const settingsError = atom<string | null>(null)
 export const settingsSearch = atom('')
 export const settingsEditOpen = atom(false)
 export const settingsEditKey = atom('')
@@ -301,6 +307,7 @@ export async function loadDashboardAndActiveTab(): Promise<void> {
 
 export async function loadTools(): Promise<void> {
   set(toolsLoading, true)
+  set(toolsError, null)
   try {
     const result = await request(
       'mise.tools.list',
@@ -309,8 +316,8 @@ export async function loadTools(): Promise<void> {
     )
     set(tools, result.tools)
     set(toolsUpdatedAt, result.updatedAt)
-  } catch {
-    // notice set
+  } catch (error) {
+    set(toolsError, errorText(error))
   } finally {
     set(toolsLoading, false)
   }
@@ -356,6 +363,7 @@ export async function loadTasks(): Promise<void> {
 
 export async function loadEnvs(): Promise<void> {
   set(envsLoading, true)
+  set(envsError, null)
   try {
     const result = await request(
       'mise.env.list',
@@ -365,8 +373,8 @@ export async function loadEnvs(): Promise<void> {
     set(envs, result.envs)
     set(envPath, result.pathValue)
     set(envProjects, result.projects ?? [])
-  } catch {
-    // notice set
+  } catch (error) {
+    set(envsError, errorText(error))
   } finally {
     set(envsLoading, false)
   }
@@ -374,10 +382,11 @@ export async function loadEnvs(): Promise<void> {
 
 export async function loadDaemons(): Promise<void> {
   set(daemonsLoading, true)
+  set(daemonsError, null)
   try {
     set(daemonsState, await request('mise.daemons.list', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 }))
-  } catch {
-    // notice set
+  } catch (error) {
+    set(daemonsError, errorText(error))
   } finally {
     set(daemonsLoading, false)
   }
@@ -385,10 +394,11 @@ export async function loadDaemons(): Promise<void> {
 
 export async function loadBootstrap(): Promise<void> {
   set(bootstrapLoading, true)
+  set(bootstrapError, null)
   try {
     set(bootstrapData, await request('mise.bootstrap.status', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 }))
-  } catch {
-    // notice set
+  } catch (error) {
+    set(bootstrapError, errorText(error))
   } finally {
     set(bootstrapLoading, false)
   }
@@ -396,10 +406,11 @@ export async function loadBootstrap(): Promise<void> {
 
 export async function loadProjects(): Promise<void> {
   set(projectsLoading, true)
+  set(projectsError, null)
   try {
     set(projectsData, await request('mise.projects.list', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 }))
-  } catch {
-    // notice set
+  } catch (error) {
+    set(projectsError, errorText(error))
   } finally {
     set(projectsLoading, false)
   }
@@ -407,10 +418,11 @@ export async function loadProjects(): Promise<void> {
 
 export async function loadSettings(): Promise<void> {
   set(settingsLoading, true)
+  set(settingsError, null)
   try {
     set(settingsData, await request('mise.settings.list', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 }))
-  } catch {
-    // notice set
+  } catch (error) {
+    set(settingsError, errorText(error))
   } finally {
     set(settingsLoading, false)
   }

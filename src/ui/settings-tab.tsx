@@ -4,6 +4,7 @@ import {
   Callout,
   CodeView,
   Collapsible,
+  IconButton,
   Input,
   KeyValue,
   Row,
@@ -19,7 +20,7 @@ import {
 } from './i18n-ui'
 import type { ConfigProblem, MiseSettingView } from '../core/types'
 import { SUPPORTED_LANGUAGES } from '../i18n'
-import { EmptyHint, LoadingLine, formatTime, openFile } from './common'
+import { ConfirmButton, EmptyHint, LoadingBlock, LoadingLine, SearchRow, formatTime, openFile } from './common'
 import { languageSettingAtom, normalizeLanguageSetting, plural, setLanguage, tr } from './i18n'
 import {
   action,
@@ -36,6 +37,7 @@ import {
   request,
   setNotice,
   settingsData,
+  settingsError,
   settingsEditFile,
   settingsEditKey,
   settingsEditOpen,
@@ -202,13 +204,14 @@ function DiagnosticsSection() {
           <Button size="sm" variant="outline" icon="refresh" onPress={() => void loadDiagnostics()} disabled={read(diagnosticsLoading)}>
             Run diagnostics
           </Button>
-          {dashboardData?.mise.workspaceBinary ? (
+          {dashboardData?.problems.untrustedConfigs.length ? (
             <Button size="sm" variant="outline" icon="check" onPress={() => void trustConfigs()} disabled={read(trustLoading)}>
               Trust config files
             </Button>
           ) : null}
         </Row>
-        {read(diagnosticsLoading) ? <LoadingLine label="Checking config keys and task definitions…" /> : null}
+        {read(diagnosticsLoading) && data ? <LoadingLine label="Checking config keys and task definitions…" /> : null}
+        {read(diagnosticsLoading) && !data ? <LoadingBlock label="Checking config keys and task definitions…" rows={2} /> : null}
         {data && !data.supported ? (
           <Text muted size="sm">
             Unknown/deprecated key checks need mise 2026.10.14+. Task validation below still runs on mise 2025.11.4+.
@@ -290,9 +293,7 @@ function DiagnosticsSection() {
           </Text>
         ) : null}
         {data && !data.unparsed.length && !data.configProblems.length && !data.taskValidation?.issues.length && !read(diagnosticsLoading) ? (
-          <Text muted size="sm">
-            No config key or task definition problems found.
-          </Text>
+          <Callout tone="success" title="No config key or task definition problems found" />
         ) : null}
       </Stack>
     </Collapsible>
@@ -416,20 +417,38 @@ export default function SettingsTab() {
         </Text>
       </Row>
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadSettings(); await loadDiagnostics(); await loadDashboardAndCounts() })} disabled={read(settingsLoading)}>
-          Refresh
-        </Button>
+        <IconButton
+          icon="refresh"
+          label="Refresh mise settings"
+          tooltip="Refresh mise settings"
+          variant="outline"
+          disabled={read(settingsLoading)}
+          onPress={() => void action(async () => { await loadSettings(); await loadDiagnostics(); await loadDashboardAndCounts() })}
+        />
         <Button variant="outline" icon="info" onPress={() => void runDoctor()} disabled={read(doctorLoading)}>
-          Run mise doctor
+          {read(doctorLoading) ? 'Running mise doctor…' : 'Run mise doctor'}
         </Button>
         <Button variant="outline" icon="settings" onPress={() => void runFmt()} disabled={read(fmtLoading)}>
-          Run mise fmt
+          {read(fmtLoading) ? 'Formatting mise config…' : 'Run mise fmt'}
         </Button>
         <Text muted size="xs">
           {tr('{shown} of {total} settings', { shown: settings.length, total: data?.settings.length ?? 0 })}
         </Text>
       </Row>
-      {read(settingsLoading) ? <LoadingLine label="Reading mise settings and version…" /> : null}
+      {read(settingsLoading) && data ? <LoadingLine label="Reading mise settings and version…" /> : null}
+      {read(settingsLoading) && !data ? <LoadingBlock label="Reading mise settings and version…" rows={3} /> : null}
+      {read(settingsError) ? (
+        <Callout tone="warning" title="Could not read mise settings">
+          <Stack gap="xs">
+            <Text size="sm">{read(settingsError)}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void action(async () => { await loadSettings(); await loadDashboardAndCounts() })} disabled={read(settingsLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {version ? (
         <KeyValue
           items={[
@@ -482,9 +501,17 @@ export default function SettingsTab() {
               <Button size="sm" icon="check" onPress={() => void approveBinary(true)} disabled={busy !== null}>
                 Approve this binary
               </Button>
-              <Button size="sm" variant="outline" tone="danger" icon="close" onPress={() => void approveBinary(false)} disabled={busy !== null}>
-                Revoke approval
-              </Button>
+              <ConfirmButton
+                confirmKey="settings-revoke-binary"
+                label="Revoke approval"
+                confirmLabel="Confirm revoke approval"
+                icon="close"
+                tone="danger"
+                variant="outline"
+                size="sm"
+                disabled={busy !== null}
+                onConfirm={() => approveBinary(false)}
+              />
             </Row>
           ) : (
             <Text muted size="sm">
@@ -503,12 +530,16 @@ export default function SettingsTab() {
       ) : null}
       <Collapsible title="mise settings" description="Edit a setting with `mise config set`; values are written to the file you choose." defaultOpen={true}>
         <Stack gap="sm">
-          <Row gap="xs" align="end" wrap>
-            <Input label="Search mise settings" labelHidden placeholder="Filter by key, value, source or description" value={read(settingsSearch)} onChange={(value) => set(settingsSearch, value)} />
+          <SearchRow
+            label="Search mise settings"
+            placeholder="Filter by key, value, source or description"
+            value={read(settingsSearch)}
+            onChange={(value) => set(settingsSearch, value)}
+          >
             <Button variant="outline" icon="edit" onPress={() => set(settingsEditOpen, !read(settingsEditOpen))}>
               Edit setting
             </Button>
-          </Row>
+          </SearchRow>
           {read(settingsEditOpen) ? (
             <Stack gap="sm">
               <Input label="Setting key" placeholder="experimental or task.cache_dir" value={read(settingsEditKey)} onChange={(value) => set(settingsEditKey, value)} />
@@ -557,8 +588,20 @@ export default function SettingsTab() {
               maxHeight="lg"
               emptyText="No mise settings match the search"
             />
-          ) : !read(settingsLoading) ? (
-            <EmptyHint title="No mise settings found" description="mise exposes its settings from `mise settings --all --json-extended`; update mise if this is empty." />
+          ) : !read(settingsLoading) && !read(settingsError) ? (
+            <EmptyHint
+              icon="settings"
+              title={query ? 'No settings match the search' : 'No mise settings found'}
+              description={query
+                ? 'Try a different key, value, source or description, or clear the search.'
+                : 'mise exposes its settings from `mise settings --all --json-extended`; update mise if this is empty.'}
+            >
+              {query ? (
+                <Button size="xs" variant="outline" onPress={() => set(settingsSearch, '')}>
+                  Clear search
+                </Button>
+              ) : null}
+            </EmptyHint>
           ) : null}
         </Stack>
       </Collapsible>

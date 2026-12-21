@@ -1,7 +1,9 @@
 import {
+  Badge,
   Button,
   Callout,
   Collapsible,
+  IconButton,
   KeyValue,
   Row,
   Stack,
@@ -14,11 +16,12 @@ import {
   type TableRow,
 } from './i18n-ui'
 import type { BootstrapEntryView, BootstrapSectionView } from '../core/types'
-import { EmptyHint, LoadingLine, openFile } from './common'
+import { EmptyHint, LoadingBlock, LoadingLine, openFile } from './common'
 import { plural, tr } from './i18n'
 import {
   action,
   bootstrapData,
+  bootstrapError,
   bootstrapLoading,
   bootstrapShowPending,
   currentWorkspaceId,
@@ -128,9 +131,14 @@ export default function BootstrapTab() {
   return (
     <Stack gap="md">
       <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadBootstrap(); await loadDashboardAndCounts() })} disabled={read(bootstrapLoading)}>
-          Refresh
-        </Button>
+        <IconButton
+          icon="refresh"
+          label="Refresh bootstrap status"
+          tooltip="Refresh bootstrap status"
+          variant="outline"
+          disabled={read(bootstrapLoading)}
+          onPress={() => void action(async () => { await loadBootstrap(); await loadDashboardAndCounts() })}
+        />
         <Button variant="outline" icon="file-text" onPress={() => void runBootstrap('plan')} disabled={busy !== null || !data?.planSupported || !data.supported}>
           Show plan
         </Button>
@@ -151,9 +159,26 @@ export default function BootstrapTab() {
             Run bootstrap
           </Button>
         )}
-        <Switch label="Only pending entries" checked={read(bootstrapShowPending)} onChange={(checked) => set(bootstrapShowPending, checked)} />
       </Row>
-      {read(bootstrapLoading) ? <LoadingLine label="Inspecting bootstrap status (runs package manager and system checks)…" /> : null}
+      <Row gap="md" align="center" wrap>
+        <Switch label="Only pending entries" checked={read(bootstrapShowPending)} onChange={(checked) => set(bootstrapShowPending, checked)} />
+        {data?.supported ? <Badge tone={pending ? 'warning' : 'success'}>{plural('{count} pending', '{count} pending', pending)}</Badge> : null}
+        {data?.supported ? <Badge tone="neutral">{plural('{count} section', '{count} sections', data.sections.length)}</Badge> : null}
+      </Row>
+      {read(bootstrapLoading) && data ? <LoadingLine label="Inspecting bootstrap status (runs package manager and system checks)…" /> : null}
+      {read(bootstrapLoading) && !data ? <LoadingBlock label="Inspecting bootstrap status (runs package manager and system checks)…" rows={3} /> : null}
+      {read(bootstrapError) ? (
+        <Callout tone="warning" title="Could not read bootstrap status">
+          <Stack gap="xs">
+            <Text size="sm">{read(bootstrapError)}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void action(async () => { await loadBootstrap(); await loadDashboardAndCounts() })} disabled={read(bootstrapLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {data && !data.supported ? (
         <Callout tone="neutral" title="mise bootstrap requires mise 2026.7.16 or later">
           <Text size="sm">Update mise to inspect and converge bootstrap sections, dotfiles and tools.</Text>
@@ -186,9 +211,16 @@ export default function BootstrapTab() {
         </Stack>
       ) : data?.supported && !read(bootstrapLoading) ? (
         <EmptyHint
+          icon="rocket"
           title={pending ? 'No entries match the filter' : 'No bootstrap sections are configured'}
           description="Declare [bootstrap.*], [dotfiles] or tools in mise.toml to see their status here. Switch off “Only pending entries” to see converged sections."
-        />
+        >
+          {read(bootstrapShowPending) && pending ? (
+            <Button size="xs" variant="outline" onPress={() => set(bootstrapShowPending, false)}>
+              Show all entries
+            </Button>
+          ) : null}
+        </EmptyHint>
       ) : null}
     </Stack>
   )

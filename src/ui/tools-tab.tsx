@@ -10,15 +10,24 @@ import {
   Select,
   Stack,
   Switch,
-  Table,
   Text,
+  atom,
   read,
   set,
-  update,
-  type TableRow,
 } from './i18n-ui'
 import type { MiseToolUpdate, ToolView } from '../core/types'
-import { EmptyHint, LoadingLine, StatusBadge, formatTime, openFile, toolTone } from './common'
+import {
+  ConfirmButton,
+  EmptyHint,
+  ItemCard,
+  LoadingBlock,
+  LoadingLine,
+  SearchRow,
+  formatTime,
+  openFile,
+  shortPath,
+  toolTone,
+} from './common'
 import { plural, tr } from './i18n'
 import {
   action,
@@ -54,10 +63,13 @@ import {
   toolSelected,
   tools,
   toolsAll,
+  toolsError,
   toolsLoading,
   toolsSearch,
   toolsUpdatedAt,
 } from './state'
+
+const toolActionLoading = atom<string | null>(null)
 
 function rowKey(tool: ToolView): string {
   return `${tool.name}@${tool.version}|${tool.install_path}|${tool.source?.path ?? ''}`
@@ -161,19 +173,24 @@ async function addTool(): Promise<void> {
 }
 
 async function runToolAction(actionName: Parameters<typeof request<'mise.tools.action'>>[1]['action'], tool?: ToolView, extra: Partial<Parameters<typeof request<'mise.tools.action'>>[1]> = {}): Promise<void> {
-  await action(async () => {
-    const result = await request('mise.tools.action', {
-      workspaceId: currentWorkspaceId(),
-      action: actionName,
-      tool: tool?.name,
-      version: extra.version ?? (actionName === 'uninstall' ? tool?.version : undefined),
-      file: extra.file ?? (tool?.source?.path || undefined),
-      ...extra,
+  set(toolActionLoading, `${actionName}:${tool?.name ?? 'all'}`)
+  try {
+    await action(async () => {
+      const result = await request('mise.tools.action', {
+        workspaceId: currentWorkspaceId(),
+        action: actionName,
+        tool: tool?.name,
+        version: extra.version ?? (actionName === 'uninstall' ? tool?.version : undefined),
+        file: extra.file ?? (tool?.source?.path || undefined),
+        ...extra,
+      })
+      setNotice(result.message, 'success')
+      await loadTools()
+      await loadDashboardAndCounts()
     })
-    setNotice(result.message, 'success')
-    await loadTools()
-    await loadDashboardAndCounts()
-  })
+  } finally {
+    set(toolActionLoading, null)
+  }
 }
 
 async function checkOutdated(bump: boolean): Promise<void> {
@@ -307,16 +324,6 @@ function SetupForm() {
 
 function OutdatedSection() {
   const list = read(outdatedTools)
-  const rows: TableRow[] = list.map((tool) => ({
-    key: `${tool.name}@${tool.version}`,
-    cells: {
-      name: tool.name,
-      current: tool.version,
-      requested: tool.requested_version,
-      latest: tool.latest ?? '—',
-      bump: tool.bump ?? '—',
-    },
-  }))
   return (
     <Collapsible title="Available updates" description="Checks `mise outdated`; bumping looks up newer versions allowed by each request." defaultOpen={false}>
       <Stack gap="sm">
@@ -330,48 +337,54 @@ function OutdatedSection() {
         </Row>
         {read(outdatedLoading) ? <LoadingLine label="Checking outdated tools…" /> : null}
         {list.length ? (
-          <Stack gap="sm">
-            <Table
-              label="Outdated tools"
-              columns={[
-                { key: 'name', label: 'Tool', width: 'auto' },
-                { key: 'current', label: 'Current', width: 'auto' },
-                { key: 'requested', label: 'Requested', hideBelow: 'sm', width: 'auto' },
-                { key: 'latest', label: 'Latest', width: 'auto' },
-                { key: 'bump', label: 'Bump', hideBelow: 'sm', width: 'auto' },
-              ]}
-              rows={rows}
-              maxHeight="md"
-              emptyText="No outdated tools"
-            />
+          <Stack gap="xs">
             {list.map((tool) => (
-              <Row key={`upgrade-${tool.name}`} justify="between" gap="sm" align="center">
-                <Stack gap="none">
-                  <Text size="sm" weight="medium">
-                    {tool.name} {tool.version} → {tool.latest ?? tool.bump ?? 'newer'}
-                  </Text>
-                  {tool.release_url ? (
-                    <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal(tool.release_url as string)}>
-                      Release notes
+              <ItemCard key={`upgrade-${tool.name}`}>
+                <Row justify="between" gap="sm" align="center" wrap>
+                  <Stack gap="none">
+                    <Row gap="xs" align="center" wrap>
+                      <Text size="sm" weight="semibold">
+                        {tool.name}
+                      </Text>
+                      <Badge tone="warning">
+                        {tool.version} → {tool.latest ?? tool.bump ?? 'newer'}
+                      </Badge>
+                    </Row>
+                    <Text muted size="xs">
+                      {tr('Requested {version}', { version: tool.requested_version })}
+                      {tool.bump ? ` · ${tr('bump {version}', { version: tool.bump })}` : ''}
+                    </Text>
+                    {tool.release_url ? (
+                      <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal(tool.release_url as string)}>
+                        Release notes
+                      </Button>
+                    ) : null}
+                  </Stack>
+                  <Row gap="xs">
+                    <Button size="xs" variant="outline" icon="upload" disabled={read(toolActionLoading) !== null} onPress={() => void runToolAction('upgrade', { name: tool.name, version: tool.version, requested_version: tool.requested_version, install_path: '', installed: true, active: true, source: tool.source } as ToolView)}>
+                      Upgrade
                     </Button>
-                  ) : null}
-                </Stack>
-                <Row gap="xs">
-                  <Button size="xs" variant="outline" icon="upload" onPress={() => void runToolAction('upgrade', { name: tool.name, version: tool.version, requested_version: tool.requested_version, install_path: '', installed: true, active: true, source: tool.source } as ToolView)}>
-                    Upgrade
-                  </Button>
-                  <Button size="xs" icon="rocket" onPress={() => void runToolAction('upgrade', { name: tool.name, version: tool.version, requested_version: tool.requested_version, install_path: '', installed: true, active: true, source: tool.source } as ToolView, { bump: true })}>
-                    Bump
-                  </Button>
+                    <Button size="xs" icon="rocket" disabled={read(toolActionLoading) !== null} onPress={() => void runToolAction('upgrade', { name: tool.name, version: tool.version, requested_version: tool.requested_version, install_path: '', installed: true, active: true, source: tool.source } as ToolView, { bump: true })}>
+                      Bump
+                    </Button>
+                  </Row>
                 </Row>
-              </Row>
+              </ItemCard>
             ))}
           </Stack>
-        ) : (
-          <Text muted size="sm">
-            {read(outdatedLoading) ? '' : 'No outdated tools are listed yet. Use Check updates to look for newer versions.'}
-          </Text>
-        )}
+        ) : !read(outdatedLoading) && read(outdatedLoaded) ? (
+          <EmptyHint
+            icon="check"
+            title="All tools are up to date"
+            description="No outdated tools were reported by mise. Bumping can still find newer allowed versions."
+          />
+        ) : !read(outdatedLoading) ? (
+          <EmptyHint
+            icon="download"
+            title="No update check yet"
+            description="Use Check updates to look for newer versions, or Check bumps to look up newer allowed versions."
+          />
+        ) : null}
       </Stack>
     </Collapsible>
   )
@@ -437,48 +450,86 @@ function ToolDetail() {
   const detail = read(toolInfo)
   const info = detail?.info
   return (
-    <Stack gap="sm">
-      <Row justify="between" align="center" gap="sm" wrap>
-        <Row gap="xs" align="center" wrap>
-          <Text weight="semibold">{tool.name}</Text>
-          <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
-          {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
-        </Row>
-        <Button size="xs" variant="ghost" icon="next" onPress={() => {
+    <Stack gap="md">
+      <Row>
+        <Button size="xs" variant="ghost" onPress={() => {
           set(toolSelected, null)
           set(toolInfo, null)
         }}>
           Back to tools
         </Button>
       </Row>
+      <ItemCard muted>
+        <Row gap="xs" align="center" wrap>
+          <Text weight="semibold" size="md">
+            {tool.name}
+          </Text>
+          <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
+          {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
+          {tool.projectLabel ? <Badge tone="neutral">{tool.projectLabel}</Badge> : null}
+        </Row>
+        {info?.description ? (
+          <Text size="sm">{info.description}</Text>
+        ) : (
+          <Text muted size="sm">
+            No description
+          </Text>
+        )}
+        {tool.source?.path ? (
+          <Text muted size="xs">
+            {tool.source.path}
+          </Text>
+        ) : null}
+      </ItemCard>
       {read(toolInfoLoading) ? <LoadingLine label="Reading tool info…" /> : null}
       {detail?.error ? (
         <Callout tone="warning" title="Could not read tool details">
-          <Text size="sm">{detail.error}</Text>
+          <Stack gap="xs">
+            <Text size="sm">{detail.error}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => { if (key) void selectTool(key) }}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
         </Callout>
       ) : null}
       <Row gap="xs" wrap>
         {!tool.installed ? (
-          <Button size="sm" icon="download" onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}>
+          <Button size="sm" icon="download" disabled={read(toolActionLoading) !== null} onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}>
             Install
           </Button>
         ) : null}
-        <Button size="sm" variant="outline" icon="upload" onPress={() => void runToolAction('upgrade', tool)}>
+        <Button size="sm" variant="outline" icon="upload" disabled={read(toolActionLoading) !== null} onPress={() => void runToolAction('upgrade', tool)}>
           Upgrade
         </Button>
         {tool.installed ? (
-          <Button size="sm" variant="outline" tone="danger" icon="delete" onPress={() => void runToolAction('uninstall', tool, { version: tool.version })}>
-            Uninstall
-          </Button>
+          <ConfirmButton
+            confirmKey={`tool-uninstall:${key}`}
+            label="Uninstall"
+            confirmLabel="Confirm uninstall"
+            icon="delete"
+            tone="danger"
+            variant="outline"
+            size="sm"
+            disabled={read(toolActionLoading) !== null}
+            onConfirm={() => runToolAction('uninstall', tool, { version: tool.version })}
+          />
         ) : null}
         {tool.source?.path ? (
           <>
             <Button size="sm" variant="outline" icon="file-text" onPress={() => void openFile(tool.source?.path as string)}>
               Open config definition
             </Button>
-            <Button size="sm" variant="ghost" tone="danger" onPress={() => void runToolAction('removeFromConfig', tool, { file: tool.source?.path })}>
-              Remove from config
-            </Button>
+            <ConfirmButton
+              confirmKey={`tool-remove:${key}`}
+              label="Remove from config"
+              confirmLabel="Confirm remove from config"
+              tone="danger"
+              size="sm"
+              disabled={read(toolActionLoading) !== null}
+              onConfirm={() => runToolAction('removeFromConfig', tool, { file: tool.source?.path })}
+            />
           </>
         ) : null}
         {detail?.website ? (
@@ -487,25 +538,27 @@ function ToolDetail() {
           </Button>
         ) : null}
       </Row>
-      <KeyValue
-        items={[
-          { label: 'Version', value: tool.version, code: true },
-          { label: 'Requested', value: tool.requested_version, code: true },
-          { label: 'Installed', value: tool.installed ? 'yes' : 'no', tone: tool.installed ? 'success' : 'warning' },
-          { label: 'Active', value: tool.active ? 'yes' : 'no' },
-          { label: 'Install path', value: tool.install_path || '—', code: true },
-          { label: 'Source', value: tool.source?.path ?? '—', code: true },
-          ...(tool.projectLabel ? [{ label: 'Project', value: tool.projectLabel }] : []),
-          ...(info?.backend ? [{ label: 'Backend', value: info.backend, code: true }] : []),
-          ...(info?.description ? [{ label: 'Description', value: info.description }] : []),
-          ...(info?.installed_versions?.length ? [{ label: 'Installed versions', value: info.installed_versions.join(', ') }] : []),
-          ...(info?.requested_versions?.length ? [{ label: 'Requested versions', value: info.requested_versions.join(', ') }] : []),
-          ...(info?.active_versions?.length ? [{ label: 'Active versions', value: info.active_versions.join(', ') }] : []),
-          ...(info?.config_source?.path ? [{ label: 'Config source', value: info.config_source.path, code: true }] : []),
-          ...(info?.tool_options?.lazy ? [{ label: 'Lazy', value: 'installs on first use' }] : []),
-          ...(info?.tool_options?.os?.length ? [{ label: 'OS options', value: info.tool_options.os.join(', ') }] : []),
-        ]}
-      />
+      <Collapsible title="Tool details" defaultOpen={true}>
+        <KeyValue
+          items={[
+            { label: 'Version', value: tool.version, code: true },
+            { label: 'Requested', value: tool.requested_version, code: true },
+            { label: 'Installed', value: tool.installed ? 'yes' : 'no', tone: tool.installed ? 'success' : 'warning' },
+            { label: 'Active', value: tool.active ? 'yes' : 'no' },
+            { label: 'Install path', value: tool.install_path || '—', code: true },
+            { label: 'Source', value: tool.source?.path ?? '—', code: true },
+            ...(tool.projectLabel ? [{ label: 'Project', value: tool.projectLabel }] : []),
+            ...(info?.backend ? [{ label: 'Backend', value: info.backend, code: true }] : []),
+            ...(info?.description ? [{ label: 'Description', value: info.description }] : []),
+            ...(info?.installed_versions?.length ? [{ label: 'Installed versions', value: info.installed_versions.join(', ') }] : []),
+            ...(info?.requested_versions?.length ? [{ label: 'Requested versions', value: info.requested_versions.join(', ') }] : []),
+            ...(info?.active_versions?.length ? [{ label: 'Active versions', value: info.active_versions.join(', ') }] : []),
+            ...(info?.config_source?.path ? [{ label: 'Config source', value: info.config_source.path, code: true }] : []),
+            ...(info?.tool_options?.lazy ? [{ label: 'Lazy', value: 'installs on first use' }] : []),
+            ...(info?.tool_options?.os?.length ? [{ label: 'OS options', value: info.tool_options.os.join(', ') }] : []),
+          ]}
+        />
+      </Collapsible>
       {detail?.binPaths?.length ? (
         <Stack gap="xs">
           <Text muted size="xs">
@@ -531,32 +584,37 @@ export default function ToolsTab() {
   if (selectedKey) return <ToolDetail />
   const all = read(toolsAll)
   const list = filteredTools()
-  const rows: TableRow[] = list.map((tool) => ({
-    key: rowKey(tool),
-    cells: {
-      name: tool.name,
-      version: tool.version,
-      requested: tool.requested_version,
-      status: toolStatus(tool),
-      source: tool.source?.path ? tool.source.type || tool.source.path : '—',
-    },
-  }))
+  const query = read(toolsSearch).trim()
+  const error = read(toolsError)
   return (
     <Stack gap="md">
-      <Row gap="xs" align="end" wrap>
-        <Input label="Search tools" labelHidden placeholder="Filter by name, version or source" value={read(toolsSearch)} onChange={(value) => set(toolsSearch, value)} />
-        <Button variant="outline" icon="refresh" onPress={() => void action(async () => { await loadTools(); await loadDashboardAndCounts() })} disabled={read(toolsLoading)}>
-          Refresh
-        </Button>
-        <Button variant="outline" icon="add" onPress={() => set(toolFormOpen, !read(toolFormOpen))}>
+      <SearchRow
+        label="Search tools"
+        placeholder="Filter by name, version or source"
+        value={read(toolsSearch)}
+        onChange={(value) => set(toolsSearch, value)}
+        onRefresh={() => void action(async () => { await loadTools(); await loadDashboardAndCounts() })}
+        refreshing={read(toolsLoading)}
+        refreshLabel="Refresh tools"
+      >
+        <Button icon="add" onPress={() => set(toolFormOpen, !read(toolFormOpen))}>
           Add tool
         </Button>
-        <Button variant="outline" icon="download" onPress={() => void runToolAction('installAll')}>
+      </SearchRow>
+      <Row gap="xs" align="center" wrap>
+        <Button variant="outline" icon="download" disabled={read(toolActionLoading) !== null} onPress={() => void runToolAction('installAll')}>
           Install all
         </Button>
-        <Button variant="ghost" icon="delete" onPress={() => void runToolAction('prune', undefined, { dryRun: false })}>
-          Prune
-        </Button>
+        <ConfirmButton
+          confirmKey="tools-prune"
+          label="Prune"
+          confirmLabel="Confirm prune"
+          icon="delete"
+          tone="danger"
+          variant="ghost"
+          disabled={read(toolActionLoading) !== null}
+          onConfirm={() => runToolAction('prune', undefined, { dryRun: false })}
+        />
       </Row>
       <Row justify="between" align="center" gap="sm" wrap>
         <Switch
@@ -573,33 +631,77 @@ export default function ToolsTab() {
         </Text>
       </Row>
       <SetupForm />
-      {read(toolsLoading) ? <LoadingLine label="Reading mise tools…" /> : null}
+      {read(toolsLoading) && list.length ? <LoadingLine label="Reading mise tools…" /> : null}
+      {read(toolsLoading) && !list.length ? <LoadingBlock label="Reading mise tools…" rows={3} /> : null}
+      {error ? (
+        <Callout tone="warning" title="Could not read mise tools">
+          <Stack gap="xs">
+            <Text size="sm">{error}</Text>
+            <Row>
+              <Button size="xs" icon="refresh" onPress={() => void action(async () => { await loadTools(); await loadDashboardAndCounts() })} disabled={read(toolsLoading)}>
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {list.length ? (
-        <Table
-          label="mise tools"
-          columns={[
-            { key: 'name', label: 'Tool', width: 'auto' },
-            { key: 'version', label: 'Version', width: 'auto' },
-            { key: 'requested', label: 'Requested', width: 'auto', hideBelow: 'sm' },
-            { key: 'status', label: 'Status', width: 'auto' },
-            { key: 'source', label: 'Source', width: 'auto', hideBelow: 'md' },
-          ]}
-          rows={rows}
-          selectionMode="single"
-          selected={selectedKey ? [selectedKey] : []}
-          onSelectionChange={(selection) => {
-            const key = selection.keys[0]
-            if (key) void selectTool(key)
-          }}
-          onRowAction={(row) => void selectTool(row.key)}
-          maxHeight="lg"
-          emptyText={all ? 'No mise tools found' : 'No tools are used in this workspace'}
-        />
-      ) : !read(toolsLoading) ? (
+        <Stack gap="xs">
+          {list.map((tool) => (
+            <ItemCard key={rowKey(tool)}>
+              <Row justify="between" align="center" gap="sm" wrap>
+                <Stack gap="none">
+                  <Row gap="xs" align="center" wrap>
+                    <Text weight="semibold" size="sm">
+                      {tool.name}
+                    </Text>
+                    <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
+                    {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
+                    {tool.projectLabel ? <Badge tone="neutral">{tool.projectLabel}</Badge> : null}
+                  </Row>
+                  <Text muted size="xs">
+                    {tool.version}
+                    {tool.requested_version && tool.requested_version !== tool.version ? ` · ${tr('requested {version}', { version: tool.requested_version })}` : ''}
+                    {tool.source?.path ? ` · ${shortPath(tool.source.path, 2)}` : ''}
+                  </Text>
+                </Stack>
+                <Row gap="xs" align="center">
+                  {!tool.installed ? (
+                    <Button
+                      size="xs"
+                      icon="download"
+                      disabled={read(toolActionLoading) !== null}
+                      onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}
+                    >
+                      Install
+                    </Button>
+                  ) : null}
+                  <Button size="xs" variant="outline" icon="info" onPress={() => void selectTool(rowKey(tool))}>
+                    Details
+                  </Button>
+                </Row>
+              </Row>
+            </ItemCard>
+          ))}
+        </Stack>
+      ) : !read(toolsLoading) && !error ? (
         <EmptyHint
-          title={all ? 'No mise tools found' : 'No tools are active in this workspace'}
-          description="Use Add tool to run mise use, or switch on “Show all installed tools” to see globally installed versions."
-        />
+          icon="package"
+          title={query && read(tools).length ? 'No tools match the search' : all ? 'No mise tools found' : 'No tools are active in this workspace'}
+          description={query && read(tools).length
+            ? 'Try a different name, version or source, or clear the search.'
+            : 'Use Add tool to run mise use, or switch on “Show all installed tools” to see globally installed versions.'}
+        >
+          {query && read(tools).length ? (
+            <Button size="xs" variant="outline" onPress={() => set(toolsSearch, '')}>
+              Clear search
+            </Button>
+          ) : (
+            <Button size="xs" icon="add" onPress={() => set(toolFormOpen, true)}>
+              Add tool
+            </Button>
+          )}
+        </EmptyHint>
       ) : null}
       <OutdatedSection />
       <LockfileSection />
