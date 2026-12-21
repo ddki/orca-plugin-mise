@@ -86,4 +86,21 @@ orca plugin test .
 orca plugin check .
 ```
 
+## 发布
+
+1. 同步更新 `orca-plugin.json`、`package.json`、`package-lock.json` 中的 `version`，并在
+   `CHANGELOG.md` 中添加对应版本的说明。
+2. 提交并推送到 `master`。
+3. 推送匹配的 semver 标签，例如：
+
+   ```sh
+   git tag -a v1.1.2 -m "v1.1.2"
+   git push origin v1.1.2
+   ```
+
+[Release workflow](./.github/workflows/release.yml) 会在推送 `v*` 标签时校验标签与清单/包
+版本一致，并使用 `CHANGELOG.md` 中对应版本的说明创建或更新 GitHub Release，随后 Orca
+插件目录索引器会抓取新版本重新审核。也可以在 **Actions → Release → Run workflow** 中
+手动选择一个已有标签运行。
+
 完整功能对照见 [FEATURE_MATRIX.md](./FEATURE_MATRIX.md)，英文说明见 [README.md](./README.md)。

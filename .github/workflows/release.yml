@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing tag to release (for example v1.1.1)'
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Verify tag matches plugin versions
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs')
+          const tag = process.env.RELEASE_TAG
+          const match = /^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?)$/.exec(tag)
+          if (!match) {
+            console.error(`Tag "${tag}" must look like v1.2.3`)
+            process.exit(1)
+          }
+          const version = match[1]
+          const manifest = JSON.parse(fs.readFileSync('orca-plugin.json', 'utf8'))
+          const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'))
+          if (manifest.version !== version) {
+            console.error(`orca-plugin.json version ${manifest.version} does not match tag ${tag}`)
+            process.exit(1)
+          }
+          if (pkg.version !== version) {
+            console.error(`package.json version ${pkg.version} does not match tag ${tag}`)
+            process.exit(1)
+          }
+          console.log(`Version ${version} matches ${tag}`)
+          NODE
+          git rev-parse --verify "refs/tags/$RELEASE_TAG" >/dev/null
+
+      - name: Extract release notes from CHANGELOG.md
+        run: |
+          set -euo pipefail
+          node <<'NODE'
+          const fs = require('node:fs')
+          const tag = process.env.RELEASE_TAG
+          const version = tag.replace(/^v/, '')
+          let notes = ''
+          try {
+            const changelog = fs.readFileSync('CHANGELOG.md', 'utf8')
+            const escaped = version.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+            const heading = new RegExp(`^##\\s+${escaped}\\b[^\\n]*\\n`, 'm')
+            const match = heading.exec(changelog)
+            if (match) {
+              const rest = changelog.slice(match.index + match[0].length)
+              const next = /^##\s+/m.exec(rest)
+              notes = (next ? rest.slice(0, next.index) : rest).trim()
+            }
+          } catch {
+            // Fall back to a simple release note when CHANGELOG.md is unavailable.
+          }
+          if (!notes) notes = `Release ${tag}`
+          fs.writeFileSync('RELEASE_NOTES.md', notes + '\n')
+          console.log(notes)
+          NODE
+
+      - name: Create or update GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --notes-file RELEASE_NOTES.md
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "$RELEASE_TAG" --notes-file RELEASE_NOTES.md --verify-tag
+          fi

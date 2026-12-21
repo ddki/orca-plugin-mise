@@ -200,6 +200,24 @@ Source layout:
 - `src/protocol.ts` — typed panel ↔ worker contract.
 - `syntaxes/`, `assets/` — grammars and icon.
 
+### Releasing
+
+1. Bump `version` in `orca-plugin.json`, `package.json` and `package-lock.json` together,
+   and add the matching section to `CHANGELOG.md`.
+2. Commit and push the change to `master`.
+3. Push a matching semver tag, for example:
+
+   ```sh
+   git tag -a v1.1.2 -m "v1.1.2"
+   git push origin v1.1.2
+   ```
+
+The [Release workflow](./.github/workflows/release.yml) runs on `v*` tags, verifies that
+the tag matches the manifest and package versions, and creates or updates the GitHub
+Release with the matching `CHANGELOG.md` notes. The Orca plugin directory indexer then
+picks up the new release for review. You can also run the workflow manually from
+**Actions → Release → Run workflow** with an existing tag.
+
 ### Adding a language
 
 Catalogs are plain TypeScript maps from the English source text (or a template with
