@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
-import { readFile } from 'node:fs/promises'
 import os from 'node:os'
 import path from 'node:path'
 import type { MiseBinaryInfo } from './types'
@@ -373,112 +372,18 @@ function isMiseEnvKey(key: string): boolean {
   return MISE_ENV_PREFIXES.some((prefix) => key.startsWith(prefix))
 }
 
-// Only path/config-selection variables are ever recovered from the OS/shell
-// environment. Never read MISE_* credentials such as MISE_GITHUB_TOKEN,
-// MISE_GITLAB_TOKEN, MISE_HTTP_* auth settings, etc.
-const RECOVERABLE_ENV_KEYS = new Set([
-  'XDG_CONFIG_HOME',
-  'XDG_DATA_HOME',
-  'XDG_CACHE_HOME',
-  'XDG_STATE_HOME',
-  'XDG_BIN_HOME',
-  'XDG_CONFIG_DIRS',
-  'XDG_DATA_DIRS',
-  'MISE_DATA_DIR',
-  'MISE_CONFIG_DIR',
-  'MISE_CACHE_DIR',
-  'MISE_STATE_DIR',
-  'MISE_SHIMS_DIR',
-  'MISE_INSTALLS_DIR',
-  'MISE_GLOBAL_CONFIG_FILE',
-  'MISE_GLOBAL_CONFIG_ROOT',
-  'MISE_SYSTEM_CONFIG_FILE',
-  'MISE_SYSTEM_DATA_DIR',
-  'MISE_SYSTEM_CONFIG_DIR',
-  'MISE_TRUSTED_CONFIG_PATHS',
-  'MISE_IGNORED_CONFIG_PATHS',
-  'MISE_ENV_FILE',
-  'MISE_ENV',
-  'MISE_DEFAULT_CONFIG_FILENAME',
-  'MISE_DEFAULT_TOOL_VERSIONS_FILENAME',
-])
-
-export function isRecoverableMiseDirectoryKey(key: string): boolean {
-  if (!RECOVERABLE_ENV_KEYS.has(key)) return false
-  // Defense in depth: never recover anything token/secret-shaped.
-  return !/(TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|AUTH|API_KEY|PRIVATE_KEY)/i.test(key)
-}
-
-export function parseRegistryMiseDirectories(
-  output: string,
-  baseEnv: NodeJS.ProcessEnv = process.env
-): Record<string, string> {
-  const result: Record<string, string> = {}
-  for (const line of output.split(/\r?\n/)) {
-    const match = line.match(/^\s{2,}([A-Za-z_][A-Za-z0-9_]*)\s+REG_(?:EXPAND_)?SZ\s+(.*)$/)
-    if (!match?.[1] || match[2] === undefined) continue
-    const key = match[1]
-    if (!isRecoverableMiseDirectoryKey(key)) continue
-    result[key] = match[2].replace(/%([^%]+)%/g, (whole, name: string) => {
-      const lookup = Object.entries({ ...baseEnv, ...result }).find(([candidate]) => candidate.toLowerCase() === name.toLowerCase())
-      return lookup?.[1] ?? whole
-    })
-  }
-  return result
-}
-
 /**
  * Orca withholds most of its own environment from plugin workers (to keep
- * secrets in it out of plugins). mise itself is configured through
- * XDG_* and MISE_* variables. To make mise use the user's real config, installs,
- * cache, shims and trust database, recover only the fixed allowlist of
- * non-secret directory/path variables above from the OS/shell environment.
- * Credential variables are never read or stored. Set `recoverMiseDirectories`
- * to false to stay strictly within the worker's own filtered environment.
+ * secrets in it out of plugins). Only use the XDG_* and MISE_* variables the
+ * worker itself receives in process.env. Never inspect another process or OS
+ * environment stores; custom directories can instead be set explicitly with
+ * the miseDataDir, miseConfigDir, miseCacheDir, miseStateDir and miseShimsDir
+ * plugin settings.
  */
-export async function discoverMiseEnvironment(options: { recoverDirectories?: boolean } = {}): Promise<Record<string, string>> {
+export async function discoverMiseEnvironment(): Promise<Record<string, string>> {
   const found: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
     if (value !== undefined && isMiseEnvKey(key)) found[key] = value
-  }
-  if (options.recoverDirectories === false) return found
-  const recovered: Record<string, string> = {}
-  if (isWindows()) {
-    const hives = [
-      'HKLM\\SYSTEM\\CurrentControlSet\\Control\\Session Manager\\Environment',
-      'HKCU\\Environment',
-    ]
-    for (const hive of hives) {
-      try {
-        const { stdout } = await runProcess('reg', ['query', hive], { timeoutMs: 3000, allowFailure: true })
-        Object.assign(recovered, parseRegistryMiseDirectories(stdout, { ...process.env, ...recovered }))
-      } catch {
-        // the registry may be unavailable in a restricted environment
-      }
-    }
-  } else {
-    try {
-      const parent = process.ppid
-      if (process.platform === 'linux') {
-        const raw = await readFile(`/proc/${parent}/environ`, 'utf8')
-        for (const entry of raw.split('\0')) {
-          const equals = entry.indexOf('=')
-          if (equals <= 0) continue
-          const key = entry.slice(0, equals)
-          if (isRecoverableMiseDirectoryKey(key)) recovered[key] = entry.slice(equals + 1)
-        }
-      } else if (process.platform === 'darwin') {
-        const { stdout } = await runProcess('ps', ['eww', '-p', String(parent)], { timeoutMs: 3000, allowFailure: true })
-        for (const match of stdout.matchAll(/(?:^|\s)([A-Za-z_][A-Za-z0-9_]*)=([^\s]*)/g)) {
-          if (match[1] && match[2] !== undefined && isRecoverableMiseDirectoryKey(match[1])) recovered[match[1]] = match[2]
-        }
-      }
-    } catch {
-      // the parent environment may be unavailable in a restricted environment
-    }
-  }
-  for (const [key, value] of Object.entries(recovered)) {
-    if (found[key] === undefined) found[key] = value
   }
   return found
 }

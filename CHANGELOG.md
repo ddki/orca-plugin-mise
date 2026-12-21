@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.3
+
+- Remove the parent/OS environment scraping added in 1.1.2 so the plugin complies with
+  issue #1: `discoverMiseEnvironment()` only uses `XDG_*`/`MISE_*` from the worker's own
+  `process.env` again; no `/proc/<ppid>/environ`, `ps eww` or Windows registry reads.
+- Add explicit `miseDataDir`, `miseConfigDir`, `miseCacheDir`, `miseStateDir` and
+  `miseShimsDir` plugin settings (mapped to the corresponding `MISE_*` env vars) for
+  users whose custom directories are filtered out of plugin workers. Settings changes
+  reload the worker's mise environment and invalidate caches.
+- Keep the task trust UX fixes from 1.1.2: untrusted-config explanation in the Tasks tab,
+  **Trust and scan tasks** reloading the active tab, and task error messages with retry.
+
 ## 1.1.2
 
 - Fix tasks/tools/env not being scanned when Orca's filtered worker environment lacks

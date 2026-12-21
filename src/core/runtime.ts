@@ -13,7 +13,7 @@ import {
   type ExecOptions,
   type ExecResult,
 } from './process'
-import { PluginSettings } from './settings'
+import { PluginSettings, miseDirectoryEnv } from './settings'
 import {
   detectSystemLocale,
   localeFromTag,
@@ -131,7 +131,10 @@ export class RuntimeState {
   private readonly updateCache = new Map<string, { at: number; value: MiseUpdateInfo }>()
 
   constructor(readonly orca: OrcaWorkerApi) {
-    this.settings = new PluginSettings(orca, () => this.refreshLocale())
+    this.settings = new PluginSettings(orca, () => {
+      this.refreshLocale()
+      void this.loadMiseEnvironment().then(() => this.invalidate()).catch(() => undefined)
+    })
     this.workspaces = new WorkspaceService(orca, (message) => this.log('warn', message))
   }
 
@@ -158,14 +161,7 @@ export class RuntimeState {
   async init(): Promise<void> {
     const settingsRefresh = this.settings.refresh()
     this.envReady = settingsRefresh
-      .then(() =>
-        discoverMiseEnvironment({
-          recoverDirectories: this.settings.boolean('recoverMiseDirectories'),
-        })
-      )
-      .then((env) => {
-        this.miseEnvVars = env
-      })
+      .then(() => this.loadMiseEnvironment())
       .catch(() => undefined)
     try {
       this.orca.storage.onDidChange((change) => {
@@ -194,6 +190,11 @@ export class RuntimeState {
     this.selectedWorkspaceId = typeof selected === 'string' && selected ? selected : undefined
     this.ignoredVersion = typeof ignored === 'string' && ignored ? ignored : undefined
     this.refreshLocale()
+  }
+
+  private async loadMiseEnvironment(): Promise<void> {
+    const env = await discoverMiseEnvironment()
+    this.miseEnvVars = { ...env, ...miseDirectoryEnv(this.settings) }
   }
 
   log(level: LogLine['level'], message: string): void {

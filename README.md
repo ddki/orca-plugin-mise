@@ -58,14 +58,13 @@ running/failed daemon counts.
   The panel lets you pick any workspace Orca lists locally; SSH/WSL-hosted workspaces are
   shown but cannot run local mise commands.
 - **Environment recovery.** Orca withholds most of its own environment from plugin
-  workers. So that mise uses the same data/config/cache/state/shims/trust directories as
-  your shell, the worker recovers only a fixed allowlist of non-secret directory/path
-  variables (`XDG_*`, `MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`,
-  `MISE_STATE_DIR`, `MISE_SHIMS_DIR`, `MISE_INSTALLS_DIR`, config-file paths and
-  `MISE_ENV`) from the user/machine environment. Credential variables such as
-  `MISE_GITHUB_TOKEN` are never read or stored. Set `recoverMiseDirectories` to `false`
-  to stay strictly within Orca's filtered worker environment. `miseEnv` sets `MISE_ENV`
-  for mise commands.
+  workers. The worker only uses the `XDG_*` and `MISE_*` variables it receives in
+  `process.env` and **never scrapes** the parent process or OS environment
+  (`/proc/<ppid>/environ`, `ps eww`, Windows registry). If Orca does not pass your
+  custom mise directories to plugins, set them explicitly in the plugin settings:
+  `miseDataDir`, `miseConfigDir`, `miseCacheDir`, `miseStateDir` and `miseShimsDir`
+  (mapped to `MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`
+  and `MISE_SHIMS_DIR`). `miseEnv` sets `MISE_ENV` for mise commands.
 - **Automatic agent environment.** When `updateEnvAutomatically` is on, the plugin uses
   the `agent.launch.before` hook to add cached `mise env --json` values to agent launches.
 - **Terminal environment.** `updateOpenTerminalsEnvAutomatically` applies env assignments

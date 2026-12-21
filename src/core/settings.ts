@@ -7,7 +7,11 @@ export const DEFAULT_SETTINGS: Record<string, JsonValue> = {
   binPath: 'mise',
   skipWorkspaceBinaryApproval: false,
   miseEnv: '',
-  recoverMiseDirectories: true,
+  miseDataDir: '',
+  miseConfigDir: '',
+  miseCacheDir: '',
+  miseStateDir: '',
+  miseShimsDir: '',
   configureExtensionsAutomatically: false,
   configureExtensionsAutomaticallyIgnoreList: 'biomejs.biome\noxc.oxc-vscode',
   configureExtensionsAutomaticallyIncludeList: 'all',
@@ -127,4 +131,22 @@ export class PluginSettings {
   json<T>(key: string, fallback: T): T {
     return parseJsonSetting(this.raw(key), fallback)
   }
+}
+
+export const MISE_DIRECTORY_SETTINGS = [
+  ['miseDataDir', 'MISE_DATA_DIR'],
+  ['miseConfigDir', 'MISE_CONFIG_DIR'],
+  ['miseCacheDir', 'MISE_CACHE_DIR'],
+  ['miseStateDir', 'MISE_STATE_DIR'],
+  ['miseShimsDir', 'MISE_SHIMS_DIR'],
+] as const
+
+/** Explicit directory overrides for mise; empty settings are left unset. */
+export function miseDirectoryEnv(settings: Pick<PluginSettings, 'string'>): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [settingKey, envKey] of MISE_DIRECTORY_SETTINGS) {
+    const value = settings.string(settingKey).trim()
+    if (value) env[envKey] = value
+  }
+  return env
 }

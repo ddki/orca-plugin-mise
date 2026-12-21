@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "mise",
   "name": "mise (Unofficial)",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "description": "Unofficial community plugin for mise (mise-en-place) and pitchfork support in Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers. Not affiliated with or endorsed by the mise project.",
   "author": {
     "name": "ddki",
@@ -230,11 +230,39 @@
         "default": ""
       },
       {
-        "key": "recoverMiseDirectories",
-        "title": "Use mise directories from the OS environment",
-        "description": "Recover only XDG_* and path-selecting MISE_* directory variables (data/config/cache/state/shims/installs, config file paths and MISE_ENV) from the user/machine environment so mise uses the same installs, config and trust store as your shell. Credential variables such as MISE_GITHUB_TOKEN are never read. Disable to stay strictly within Orca's filtered worker environment.",
-        "type": "boolean",
-        "default": true
+        "key": "miseDataDir",
+        "title": "mise data directory",
+        "description": "Optional explicit MISE_DATA_DIR for mise commands. Leave empty to use XDG_*/MISE_* variables from the worker's own environment. Set this when Orca does not pass your custom data directory to plugins.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "miseConfigDir",
+        "title": "mise config directory",
+        "description": "Optional explicit MISE_CONFIG_DIR for mise commands. Leave empty to use XDG_*/MISE_* variables from the worker's own environment.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "miseCacheDir",
+        "title": "mise cache directory",
+        "description": "Optional explicit MISE_CACHE_DIR for mise commands. Leave empty to use XDG_*/MISE_* variables from the worker's own environment.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "miseStateDir",
+        "title": "mise state directory",
+        "description": "Optional explicit MISE_STATE_DIR for mise commands (where mise keeps trust state). Leave empty to use XDG_*/MISE_* variables from the worker's own environment.",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "miseShimsDir",
+        "title": "mise shims directory",
+        "description": "Optional explicit MISE_SHIMS_DIR for mise commands. Leave empty to use XDG_*/MISE_* variables from the worker's own environment.",
+        "type": "string",
+        "default": ""
       },
       {
         "key": "autoDetectMiseBinPath",

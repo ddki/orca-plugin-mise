@@ -36,12 +36,12 @@
 信任后会立即重新扫描当前标签页，而不是只刷新概览。若 mise 命令因配置解析/信任失败，
 任务页会显示清洗后的错误和重试按钮。
 
-**环境目录恢复**：Orca 会过滤插件 worker 的环境变量。为确保 mise 使用与 shell 相同的
-数据、配置、缓存、状态、shims 和信任库，插件只从用户/机器环境恢复固定白名单中的非敏感
-路径变量（`XDG_*` 及 `MISE_DATA_DIR`、`MISE_CONFIG_DIR`、`MISE_CACHE_DIR`、
-`MISE_STATE_DIR`、`MISE_SHIMS_DIR`、`MISE_INSTALLS_DIR`、配置文件路径和 `MISE_ENV`）。
-`MISE_GITHUB_TOKEN` 等凭据变量永远不会被读取或保存。可在插件设置中把
-`recoverMiseDirectories` 设为 `false`，严格限制在 Orca 提供的过滤环境内。
+**环境与目录**：Orca 会过滤插件 worker 的环境变量。worker 只使用 `process.env` 中
+由 Orca 传入的 `XDG_*` / `MISE_*` 变量，**不会抓取**父进程或操作系统环境
+（`/proc/<ppid>/environ`、`ps eww`、Windows 注册表）。如果 Orca 没有把你的自定义
+mise 目录传给插件，可在插件设置中显式填写 `miseDataDir`、`miseConfigDir`、
+`miseCacheDir`、`miseStateDir`、`miseShimsDir`（分别映射到 `MISE_DATA_DIR`、
+`MISE_CONFIG_DIR`、`MISE_CACHE_DIR`、`MISE_STATE_DIR`、`MISE_SHIMS_DIR`）。
 
 ## 国际化
 
