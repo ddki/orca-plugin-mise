@@ -5,6 +5,7 @@ import {
   Callout,
   CodeView,
   Collapsible,
+  IconButton,
   Input,
   KeyValue,
   Row,
@@ -76,8 +77,6 @@ import {
   upsertToolJob,
 } from './state'
 
-const outdatedOpen = atom(false)
-
 function openToolLog(jobId: string, anchor: string | null = null): void {
   set(toolLogId, jobId)
   set(toolLogAnchor, anchor)
@@ -130,9 +129,14 @@ function JobProgress({ job, showLog = true, logAnchor = null }: { job: ToolJobVi
         {jobProgressLabel(job.action)}
       </Text>
       {showLog ? (
-        <Button size="xs" variant="ghost" icon="file-text" onPress={() => openToolLog(job.id, logAnchor)}>
-          View log
-        </Button>
+        <IconButton
+          icon="file-text"
+          label={tr('View log')}
+          tooltip={tr('View log')}
+          variant="ghost"
+          size="xs"
+          onPress={() => openToolLog(job.id, logAnchor)}
+        />
       ) : null}
     </Row>
   )
@@ -312,6 +316,8 @@ function ToolCard({ tool }: { tool: ToolView }) {
   const latestJob = latestJobForTool(tool.name)
   const outdated = read(outdatedTools).find((entry) => entry.name === tool.name)
   const canUpdate = Boolean(outdated && (outdated.latest || outdated.bump))
+  const groupBySource = read(toolsGroupBySource)
+  const updateVersion = outdated?.latest ?? outdated?.bump ?? ''
   const anchoredLogId = read(toolLogId)
   const anchoredJob = anchoredLogId && read(toolLogAnchor) === `tool:${tool.name}`
     ? read(toolJobs).find((job) => job.id === anchoredLogId)
@@ -319,52 +325,72 @@ function ToolCard({ tool }: { tool: ToolView }) {
   return (
     <ItemCard>
       <Row justify="between" align="center" gap="sm" wrap>
-        <Row gap="sm" align="center" wrap>
-          {running ? (
-            <JobProgress job={running} logAnchor={`tool:${tool.name}`} />
-          ) : !tool.installed ? (
-            <Button
-              size="xs"
-              icon="download"
-              onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}
-            >
-              Install
-            </Button>
-          ) : canUpdate ? (
-            <Button
-              size="xs"
-              variant="outline"
-              icon="upload"
-              onPress={() => void runToolAction('upgrade', tool, { bump: !outdated?.latest })}
-            >
-              Update
-            </Button>
-          ) : null}
-          <Stack gap="none">
-            <Row gap="xs" align="center" wrap>
-              <Text weight="semibold" size="sm">
-                {tool.name}
-              </Text>
-              <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
-              {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
-              {tool.projectLabel ? <Badge tone="neutral">{tool.projectLabel}</Badge> : null}
-            </Row>
+        <Stack gap="none">
+          <Row gap="xs" align="center" wrap>
+            <Text weight="semibold" size="sm">
+              {tool.name}
+            </Text>
             <Text muted size="xs">
               {tool.version}
-              {tool.requested_version && tool.requested_version !== tool.version ? ` · ${tr('requested {version}', { version: tool.requested_version })}` : ''}
-              {tool.source?.path ? ` · ${shortPath(tool.source.path, 2)}` : ''}
             </Text>
-          </Stack>
-        </Row>
-        <Row gap="xs" align="center">
-          {latestJob && !running ? (
-            <Button size="xs" variant="ghost" icon="file-text" onPress={() => openToolLog(latestJob.id, `tool:${tool.name}`)}>
-              View log
-            </Button>
+            {tool.installed && canUpdate ? (
+              <Badge tone="warning">{tr('Update available: {version}', { version: updateVersion })}</Badge>
+            ) : null}
+            <Badge tone={toolTone(tool.installed, tool.active)}>{toolStatus(tool)}</Badge>
+            {tool.lazy ? <Badge tone="neutral">lazy</Badge> : null}
+            {tool.projectLabel ? <Badge tone="neutral">{tool.projectLabel}</Badge> : null}
+          </Row>
+          {!groupBySource && tool.source?.path ? (
+            <Text muted size="xs">
+              {tool.source.path}
+            </Text>
           ) : null}
-          <Button size="xs" variant="outline" icon="info" onPress={() => void selectTool(rowKey(tool))}>
-            Details
-          </Button>
+        </Stack>
+        <Row gap="xs" align="center">
+          {running ? (
+            <JobProgress job={running} logAnchor={`tool:${tool.name}`} />
+          ) : (
+            <>
+              {latestJob ? (
+                <IconButton
+                  icon="file-text"
+                  label={tr('View log')}
+                  tooltip={tr('View log')}
+                  variant="ghost"
+                  size="xs"
+                  onPress={() => openToolLog(latestJob.id, `tool:${tool.name}`)}
+                />
+              ) : null}
+              {tool.installed && canUpdate ? (
+                <IconButton
+                  icon="upload"
+                  label={tr('Update')}
+                  tooltip={updateVersion ? tr('Update to {version}', { version: updateVersion }) : tr('Update')}
+                  variant="outline"
+                  size="xs"
+                  onPress={() => void runToolAction('upgrade', tool, { bump: !outdated?.latest })}
+                />
+              ) : null}
+              {!tool.installed ? (
+                <IconButton
+                  icon="download"
+                  label={tr('Install')}
+                  tooltip={tr('Install')}
+                  variant="outline"
+                  size="xs"
+                  onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}
+                />
+              ) : null}
+            </>
+          )}
+          <IconButton
+            icon="info"
+            label={tr('Details')}
+            tooltip={tr('Details')}
+            variant="outline"
+            size="xs"
+            onPress={() => void selectTool(rowKey(tool))}
+          />
         </Row>
       </Row>
       {anchoredJob ? <ToolLogContent job={anchoredJob} /> : null}
@@ -378,6 +404,12 @@ async function checkOutdated(bump: boolean): Promise<void> {
     const result = await request('mise.tools.outdated', { workspaceId: currentWorkspaceId(), bump }, { timeoutMs: 120_000 })
     set(outdatedTools, result.tools)
     set(outdatedLoaded, true)
+    setNotice(
+      result.tools.length
+        ? plural('{count} update available', '{count} updates available', result.tools.length)
+        : tr(bump ? 'No newer allowed versions found' : 'All tools are up to date'),
+      result.tools.length ? 'warning' : 'success'
+    )
   } catch {
     // notice set
   } finally {
@@ -496,100 +528,6 @@ function SetupForm() {
             Cancel
           </Button>
         </Row>
-      </Stack>
-    </Collapsible>
-  )
-}
-
-function OutdatedSection() {
-  const list = read(outdatedTools)
-  return (
-    <Collapsible
-      title={`Available updates${list.length ? ` · ${list.length}` : ''}`}
-      description="Checks `mise outdated`; bumping looks up newer versions allowed by each request."
-      open={read(outdatedOpen)}
-      onChange={(open) => set(outdatedOpen, open)}
-    >
-      <Stack gap="sm">
-        <Row gap="xs" wrap>
-          <Button size="sm" variant="outline" icon="refresh" onPress={() => void checkOutdated(false)} disabled={read(outdatedLoading)}>
-            Check updates
-          </Button>
-          <Button size="sm" variant="outline" icon="rocket" onPress={() => void checkOutdated(true)} disabled={read(outdatedLoading)}>
-            Check bumps
-          </Button>
-        </Row>
-        {read(outdatedLoading) ? <LoadingLine label="Checking outdated tools…" /> : null}
-        {list.length ? (
-          <Stack gap="xs">
-            {list.map((tool) => {
-              const running = runningJobForTool(tool.name)
-              const latestJob = latestJobForTool(tool.name)
-              const anchoredLogId = read(toolLogId)
-              const anchoredJob = anchoredLogId && read(toolLogAnchor) === `outdated:${tool.name}`
-                ? read(toolJobs).find((job) => job.id === anchoredLogId)
-                : undefined
-              const target = { name: tool.name, version: tool.version, requested_version: tool.requested_version, install_path: '', installed: true, active: true, source: tool.source } as ToolView
-              return (
-                <ItemCard key={`upgrade-${tool.name}`}>
-                  <Row justify="between" gap="sm" align="center" wrap>
-                    <Stack gap="none">
-                      <Row gap="xs" align="center" wrap>
-                        <Text size="sm" weight="semibold">
-                          {tool.name}
-                        </Text>
-                        <Badge tone="warning">
-                          {tool.version} → {tool.latest ?? tool.bump ?? 'newer'}
-                        </Badge>
-                      </Row>
-                      <Text muted size="xs">
-                        {tr('Requested {version}', { version: tool.requested_version })}
-                        {tool.bump ? ` · ${tr('bump {version}', { version: tool.bump })}` : ''}
-                      </Text>
-                      {tool.release_url ? (
-                        <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal(tool.release_url as string)}>
-                          Release notes
-                        </Button>
-                      ) : null}
-                    </Stack>
-                    <Row gap="xs" align="center" wrap>
-                      {running ? (
-                        <JobProgress job={running} logAnchor={`outdated:${tool.name}`} />
-                      ) : (
-                        <>
-                          {latestJob ? (
-                            <Button size="xs" variant="ghost" icon="file-text" onPress={() => openToolLog(latestJob.id, `outdated:${tool.name}`)}>
-                              View log
-                            </Button>
-                          ) : null}
-                          <Button size="xs" variant="outline" icon="upload" onPress={() => void runToolAction('upgrade', target)}>
-                            Upgrade
-                          </Button>
-                          <Button size="xs" icon="rocket" onPress={() => void runToolAction('upgrade', target, { bump: true })}>
-                            Bump
-                          </Button>
-                        </>
-                      )}
-                    </Row>
-                  </Row>
-                  {anchoredJob ? <ToolLogContent job={anchoredJob} /> : null}
-                </ItemCard>
-              )
-            })}
-          </Stack>
-        ) : !read(outdatedLoading) && read(outdatedLoaded) ? (
-          <EmptyHint
-            icon="check"
-            title="All tools are up to date"
-            description="No outdated tools were reported by mise. Bumping can still find newer allowed versions."
-          />
-        ) : !read(outdatedLoading) ? (
-          <EmptyHint
-            icon="download"
-            title="No update check yet"
-            description="Use Check updates to look for newer versions, or Check bumps to look up newer allowed versions."
-          />
-        ) : null}
       </Stack>
     </Collapsible>
   )
@@ -831,15 +769,22 @@ export default function ToolsTab() {
         refreshing={read(toolsLoading)}
         refreshLabel="Refresh tools"
       >
-        <Button icon="add" onPress={() => set(toolFormOpen, !read(toolFormOpen))}>
-          Add tool
-        </Button>
+        <IconButton
+          icon="add"
+          label={tr('Add tool')}
+          tooltip={tr('Add tool')}
+          onPress={() => set(toolFormOpen, !read(toolFormOpen))}
+        />
         {installAllJob ? (
           <JobProgress job={installAllJob} />
         ) : (
-          <Button variant="outline" icon="download" onPress={() => void runToolAction('installAll')}>
-            Install all
-          </Button>
+          <IconButton
+            icon="download"
+            label={tr('Install all')}
+            tooltip={tr('Install all')}
+            variant="outline"
+            onPress={() => void runToolAction('installAll')}
+          />
         )}
         {pruneJob ? (
           <JobProgress job={pruneJob} />
@@ -851,20 +796,26 @@ export default function ToolsTab() {
             icon="delete"
             tone="danger"
             variant="ghost"
+            iconOnly
             onConfirm={() => runToolAction('prune', undefined, { dryRun: false })}
           />
         )}
-        <Button
-          variant="outline"
+        <IconButton
           icon="refresh"
+          label={tr('Check updates')}
+          tooltip={tr('Check updates')}
+          variant="outline"
           disabled={read(outdatedLoading)}
-          onPress={() => {
-            set(outdatedOpen, true)
-            void checkOutdated(false)
-          }}
-        >
-          Check updates
-        </Button>
+          onPress={() => void checkOutdated(false)}
+        />
+        <IconButton
+          icon="rocket"
+          label={tr('Check bumps')}
+          tooltip={tr('Check bumps')}
+          variant="outline"
+          disabled={read(outdatedLoading)}
+          onPress={() => void checkOutdated(true)}
+        />
       </SearchRow>
       <ToolLogPanel />
       <Row justify="between" align="center" gap="sm" wrap>
@@ -947,7 +898,6 @@ export default function ToolsTab() {
           )}
         </EmptyHint>
       ) : null}
-      <OutdatedSection />
       <LockfileSection />
     </Stack>
   )

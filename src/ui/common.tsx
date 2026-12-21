@@ -159,6 +159,7 @@ export function ConfirmButton({
   tone = 'danger',
   variant = 'ghost',
   size = 'xs',
+  iconOnly = false,
   disabled = false,
   onConfirm,
 }: {
@@ -169,6 +170,7 @@ export function ConfirmButton({
   tone?: Tone
   variant?: 'solid' | 'outline' | 'ghost'
   size?: 'xs' | 'sm' | 'md'
+  iconOnly?: boolean
   disabled?: boolean
   onConfirm: () => void | Promise<void>
 }) {
@@ -191,6 +193,20 @@ export function ConfirmButton({
           Cancel
         </Button>
       </Row>
+    )
+  }
+  if (iconOnly) {
+    return (
+      <IconButton
+        icon={icon ?? 'delete'}
+        label={label}
+        tooltip={label}
+        variant={variant}
+        tone={tone}
+        size={size}
+        disabled={disabled}
+        onPress={() => set(pendingConfirm, confirmKey)}
+      />
     )
   }
   return (

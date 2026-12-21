@@ -798,4 +798,9 @@ export const ZH: Record<string, string> = {
   "Close details": "关闭详情",
   "Run with parameters": "带参数运行",
   "Reading task parameters…": "正在读取任务参数…",
+  "Update available: {version}": "可更新：{version}",
+  "Update to {version}": "更新到 {version}",
+  "{count} update available": "{count} 个可用更新",
+  "{count} updates available": "{count} 个可用更新",
+  "No newer allowed versions found": "未找到允许的新版本",
 }

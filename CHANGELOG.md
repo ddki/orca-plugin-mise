@@ -1,5 +1,26 @@
 # Changelog
 
+## 1.5.0
+
+- UI refinements from the three annotated screenshots:
+  - Tasks: New task is now an icon-only toolbar button with tooltip; task descriptions
+    moved inline after the task name (`build 构建发布产物`); remaining toolbar actions
+    stay icon-only with hover tooltips.
+  - Tools: all toolbar actions (Add tool, Install all, Check updates, Check bumps,
+    Prune) and tool-card actions are icon-only with tooltips. Card info now shows
+    tool name, current version, and an **Update available: version** badge when
+    updatable. Update icon appears only when installed and updatable; install icon
+    appears only when missing; details and log icons always available. Removed the
+    obsolete Available updates section because check-update/check-bump moved into the
+    toolbar and update state is shown directly on cards.
+  - Env: toolbar actions (Add variable, Show/Hide values, Apply to terminals,
+    Terminal with mise env, Display PATH) moved into the main search row as icon-only
+    buttons; env rows simplified to `NAME: ·` (click the dot to reveal/hide the value)
+    with source/definition opening preserved; removed redundant row Details panels and
+    hidden badges.
+  - Added zh-CN translations and updated panel tests for icon-only actions, the new
+    env row layout and tool update badges.
+
 ## 1.4.0
 
 - Tasks tab refinements from the annotated UI review:

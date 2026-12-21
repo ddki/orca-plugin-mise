@@ -138,7 +138,8 @@ running/failed daemon counts.
   loads the usage spec and opens a compact parameter form (selects, inputs, flag
   checkboxes, extra arguments) with required-argument validation, plus an icon-only
   **Run** button. Toolbar icon buttons (dependency graph, affected tasks, templates)
-  show tooltips on hover/focus. Validation issues link back to the defining source.
+  show tooltips on hover/focus; task descriptions appear inline after the task name.
+  Validation issues link back to the defining source.
   **Affected tasks** tolerates partial/older mise JSON, lists affected projects with
   reasons, and offers Retry on errors.
 - **Environment.** Click a masked value to reveal it individually; click the source
@@ -152,6 +153,9 @@ running/failed daemon counts.
   with bulk actions in the toolbar. Install/upgrade/uninstall/prune/use/lock actions run
   as background jobs with an in-row spinner, automatic list refresh, and a **View log**
   action that streams command output in a dismissible log panel or inline card.
+  Toolbar actions are icon-only with tooltips; cards show the current version and an
+  **Update available** badge, with update/install/details/log icon buttons shown
+  according to tool state.
 
 ### Interface design
 

@@ -109,6 +109,7 @@ commands); ⛔ not possible with Orca's current editor/plugin API (documented be
 | UI/UX design system (header metrics, card lists, skeletons, EmptyState actions, inline destructive confirms, error Retry, zh-CN) | ✅ panel + all 7 tabs |
 | Background tool actions with streamed logs, tool grouping by config source, bulk toolbar | ✅ worker jobs + Tools tab |
 | Task cards with icon actions, inline details/parameter forms, grouped UI cleanup | ✅ Tasks tab |
+| Icon-only toolbars/actions with tooltips across Tasks/Tools/Env; compact env rows and tool update badges | ✅ |
 | Approval for a mise binary inside the workspace (content-hash bound) | ✅ panel approval, storage-backed |
 | Logs output | ✅ plugin logs in Settings + `mise.openLogs` command |
 | Multi-root markdown settings parity | ✅ all 42 settings present (arrays/objects as multiline strings) |

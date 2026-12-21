@@ -1022,15 +1022,15 @@ function TaskCard({ task }: { task: TaskSummary }) {
             <Text weight="semibold" size="sm">
               {task.name}
             </Text>
+            {task.description ? (
+              <Text muted size="xs">
+                {task.description}
+              </Text>
+            ) : null}
             {task.hide ? <Badge tone="neutral">hidden</Badge> : null}
             {task.cacheEnabled ? <Badge tone="accent">cache</Badge> : null}
             {task.extends ? <Badge tone="neutral">extends {task.extends}</Badge> : null}
           </Row>
-          {task.description ? (
-            <Text muted size="xs">
-              {task.description}
-            </Text>
-          ) : null}
           {groupedByProject ? (
             <Text muted size="xs">
               {task.projectLabel ? `${task.projectLabel} · ` : ''}
@@ -1100,9 +1100,12 @@ export default function TasksTab() {
         refreshing={read(tasksLoading)}
         refreshLabel="Refresh tasks"
       >
-        <Button icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
-          New task
-        </Button>
+        <IconButton
+          icon="add"
+          label={tr('New task')}
+          tooltip={tr('New task')}
+          onPress={() => set(taskFormOpen, !read(taskFormOpen))}
+        />
         <IconButton
           icon="branch"
           label={tr('Dependency graph')}

@@ -5,8 +5,8 @@ import {
   Callout,
   CodeView,
   Collapsible,
+  IconButton,
   Input,
-  KeyValue,
   Row,
   Stack,
   Switch,
@@ -40,14 +40,8 @@ import {
 } from './state'
 
 const pathOpen = atom(false)
-const envSelected = atom<string | null>(null)
 const envActionLoading = atom(false)
 const envRevealed = atom<Record<string, boolean>>({})
-
-function mask(value: string): string {
-  if (!value) return ''
-  return value.length <= 4 ? '•'.repeat(value.length) : '••••••••'
-}
 
 function envKey(env: EnvView): string {
   return `${env.name}|${env.source ?? ''}|${env.tool ?? ''}|${env.projectRoot ?? ''}`
@@ -87,46 +81,36 @@ async function findDefinition(env: EnvView): Promise<void> {
   })
 }
 
-function ValueButton({ env }: { env: EnvView }) {
+function EnvRow({ env }: { env: EnvView }) {
   const revealed = isRevealed(env)
   const value = env.value || ''
   return (
-    <Button
-      size="xs"
-      variant="ghost"
-      tooltip={revealed ? tr('Click to hide value') : tr('Click to show value')}
-      onPress={() => toggleReveal(env)}
-    >
-      {value ? (revealed ? compactValue(value) : mask(value)) : '—'}
-    </Button>
-  )
-}
-
-function EnvRow({ env }: { env: EnvView }) {
-  const key = envKey(env)
-  const selected = read(envSelected) === key
-  const revealed = isRevealed(env)
-  const hasValue = Boolean(env.value)
-  return (
-    <ItemCard selected={selected}>
+    <ItemCard>
       <Row justify="between" align="center" gap="sm" wrap>
         <Row gap="xs" align="center" wrap>
           <Text weight="semibold" size="sm">
             {env.name}
           </Text>
+          <Text muted size="sm">
+            :
+          </Text>
+          {value ? (
+            <Button
+              size="xs"
+              variant="ghost"
+              tooltip={revealed ? tr('Click to hide value') : tr('Click to show value')}
+              onPress={() => toggleReveal(env)}
+            >
+              {revealed ? compactValue(value) : '·'}
+            </Button>
+          ) : (
+            <Text muted size="sm">
+              —
+            </Text>
+          )}
           {env.tool ? <Badge tone="neutral">{env.tool}</Badge> : null}
           {env.projectLabel ? <Badge tone="neutral">{env.projectLabel}</Badge> : null}
-          {hasValue && !revealed ? <Badge tone="neutral">hidden</Badge> : null}
         </Row>
-        <Button size="xs" variant="ghost" icon="info" onPress={() => set(envSelected, selected ? null : key)}>
-          {selected ? 'Hide details' : 'Details'}
-        </Button>
-      </Row>
-      <Row gap="xs" align="center" wrap>
-        <Text muted size="xs">
-          Value
-        </Text>
-        <ValueButton env={env} />
         {env.source ? (
           <Button
             size="xs"
@@ -143,7 +127,6 @@ function EnvRow({ env }: { env: EnvView }) {
           </Button>
         )}
       </Row>
-      {selected ? <SelectedEnvDetail env={env} /> : null}
     </ItemCard>
   )
 }
@@ -220,42 +203,6 @@ function EnvForm() {
   )
 }
 
-function SelectedEnvDetail({ env }: { env: EnvView }) {
-  const revealed = isRevealed(env)
-  return (
-    <Box direction="column" gap="sm" padding="sm" border radius="md" background="muted">
-      <Row justify="between" align="center" gap="sm" wrap>
-        <Text weight="semibold">{env.name}</Text>
-        <Row gap="xs" align="center">
-          <Button size="xs" variant="ghost" icon="file-text" onPress={() => void findDefinition(env)}>
-            {env.source ? 'Open definition' : 'Find definition'}
-          </Button>
-          <Button size="xs" variant="ghost" onPress={() => set(envSelected, null)}>
-            Close
-          </Button>
-        </Row>
-      </Row>
-      <Row gap="xs" align="center" wrap>
-        <Text muted size="xs">
-          Value
-        </Text>
-        <ValueButton env={env} />
-      </Row>
-      {revealed && env.value ? <CodeView code={env.value} language="text" maxHeight="sm" wrap /> : null}
-      <KeyValue
-        items={[
-          { label: 'Name', value: env.name, code: true },
-          { label: 'Tool', value: env.tool ?? '—' },
-          ...(env.projectLabel ? [{ label: 'Project', value: env.projectLabel }] : []),
-          ...(env.source
-            ? [{ label: 'Source', value: `${env.source}${env.line ? `:${env.line}` : ''}`, code: true as const }]
-            : []),
-        ]}
-      />
-    </Box>
-  )
-}
-
 export default function EnvTab() {
   const query = read(envSearch).trim().toLowerCase()
   const all = read(envs)
@@ -276,24 +223,44 @@ export default function EnvTab() {
         refreshing={read(envsLoading)}
         refreshLabel="Refresh env vars"
       >
-        <Button icon="add" onPress={() => set(envFormOpen, !read(envFormOpen))}>
-          Add variable
-        </Button>
+        <IconButton
+          icon="add"
+          label={tr('Add variable')}
+          tooltip={tr('Add variable')}
+          variant="outline"
+          onPress={() => set(envFormOpen, !read(envFormOpen))}
+        />
+        <IconButton
+          icon={read(showEnvValues) ? 'close' : 'search'}
+          label={read(showEnvValues) ? tr('Hide values') : tr('Show values')}
+          tooltip={read(showEnvValues) ? tr('Hide values') : tr('Show values')}
+          variant="outline"
+          onPress={() => set(showEnvValues, !read(showEnvValues))}
+        />
+        <IconButton
+          icon="terminal"
+          label={tr('Apply to open terminals')}
+          tooltip={tr('Apply to open terminals')}
+          variant="outline"
+          disabled={read(envActionLoading)}
+          onPress={() => void applyToTerminals()}
+        />
+        <IconButton
+          icon="play"
+          label={tr('Terminal with mise env')}
+          tooltip={tr('Terminal with mise env')}
+          variant="outline"
+          disabled={read(envActionLoading)}
+          onPress={() => void openEnvTerminal()}
+        />
+        <IconButton
+          icon="code"
+          label={tr('Display PATH')}
+          tooltip={tr('Display PATH')}
+          variant="ghost"
+          onPress={() => set(pathOpen, !read(pathOpen))}
+        />
       </SearchRow>
-      <Row gap="xs" align="center" wrap>
-        <Button variant="outline" icon={read(showEnvValues) ? 'close' : 'search'} onPress={() => set(showEnvValues, !read(showEnvValues))}>
-          {read(showEnvValues) ? 'Hide values' : 'Show values'}
-        </Button>
-        <Button variant="outline" icon="terminal" onPress={() => void applyToTerminals()} disabled={read(envActionLoading)}>
-          Apply to open terminals
-        </Button>
-        <Button variant="outline" icon="play" onPress={() => void openEnvTerminal()} disabled={read(envActionLoading)}>
-          Terminal with mise env
-        </Button>
-        <Button variant="ghost" icon="code" onPress={() => set(pathOpen, !read(pathOpen))}>
-          Display PATH
-        </Button>
-      </Row>
       <Row gap="md" align="center" wrap>
         <Switch
           label="Include monorepo project variables"
