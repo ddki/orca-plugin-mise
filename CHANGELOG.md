@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.2
+
+- Fix tasks/tools/env not being scanned when Orca's filtered worker environment lacks
+  custom `XDG_*`/`MISE_*` directory variables: restore safe environment recovery for a
+  fixed allowlist of only non-secret directory/path variables, with a new
+  `recoverMiseDirectories` setting (default on). The worker now uses the same mise
+  config, installs, cache, shims and trust database as the user's shell. Credential
+  variables such as `MISE_GITHUB_TOKEN` are never read or stored.
+- Tasks tab now explains when mise config files are untrusted and offers **Trust and
+  scan tasks**; trusting reloads the active tab. Task listing errors are surfaced with
+  a retry action instead of showing a misleading "No mise tasks found" empty state.
+
 ## 1.1.1
 
 - Default `automaticallyTrustMiseConfigFiles` to `false` in the manifest and worker

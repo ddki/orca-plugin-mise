@@ -5,3 +5,8 @@ test('automaticallyTrustMiseConfigFiles defaults to false', () => {
   assert.equal(DEFAULT_SETTINGS.automaticallyTrustMiseConfigFiles, false)
   assert.equal(new PluginSettings().boolean('automaticallyTrustMiseConfigFiles'), false)
 })
+
+test('recoverMiseDirectories defaults to true', () => {
+  assert.equal(DEFAULT_SETTINGS.recoverMiseDirectories, true)
+  assert.equal(new PluginSettings().boolean('recoverMiseDirectories'), true)
+})

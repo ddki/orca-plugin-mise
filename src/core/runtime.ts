@@ -156,7 +156,13 @@ export class RuntimeState {
   }
 
   async init(): Promise<void> {
-    this.envReady = discoverMiseEnvironment()
+    const settingsRefresh = this.settings.refresh()
+    this.envReady = settingsRefresh
+      .then(() =>
+        discoverMiseEnvironment({
+          recoverDirectories: this.settings.boolean('recoverMiseDirectories'),
+        })
+      )
       .then((env) => {
         this.miseEnvVars = env
       })
@@ -181,7 +187,7 @@ export class RuntimeState {
       this.storageGet<Record<string, string>>(STORAGE_KEYS.approvedBinaries, {}),
       this.storageGet<string>(STORAGE_KEYS.selectedWorkspace, ''),
       this.storageGet<string>(STORAGE_KEYS.ignoredVersion, ''),
-      this.settings.refresh(),
+      settingsRefresh,
     ])
     if (typeof storedLocale === 'string' && storedLocale) this.uiLocale = localeFromTag(storedLocale)
     this.approvedBinaries = approved && typeof approved === 'object' ? approved : {}

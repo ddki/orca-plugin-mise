@@ -32,6 +32,17 @@
 `mise.reviewUntrustedConfig` 才会执行 `mise trust`。如确实需要在加载工作区时自动信任，
 可在插件设置中显式开启 `automaticallyTrustMiseConfigFiles`。
 
+任务标签页也会在任务为空且配置未信任时直接说明原因，并提供“信任并扫描任务”按钮；
+信任后会立即重新扫描当前标签页，而不是只刷新概览。若 mise 命令因配置解析/信任失败，
+任务页会显示清洗后的错误和重试按钮。
+
+**环境目录恢复**：Orca 会过滤插件 worker 的环境变量。为确保 mise 使用与 shell 相同的
+数据、配置、缓存、状态、shims 和信任库，插件只从用户/机器环境恢复固定白名单中的非敏感
+路径变量（`XDG_*` 及 `MISE_DATA_DIR`、`MISE_CONFIG_DIR`、`MISE_CACHE_DIR`、
+`MISE_STATE_DIR`、`MISE_SHIMS_DIR`、`MISE_INSTALLS_DIR`、配置文件路径和 `MISE_ENV`）。
+`MISE_GITHUB_TOKEN` 等凭据变量永远不会被读取或保存。可在插件设置中把
+`recoverMiseDirectories` 设为 `false`，严格限制在 Orca 提供的过滤环境内。
+
 ## 国际化
 
 - 默认 `language` 设置为 `auto`：面板跟随 Orca 界面语言（默认与电脑语言一致），

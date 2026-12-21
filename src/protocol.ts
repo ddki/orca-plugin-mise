@@ -124,6 +124,7 @@ declare module 'orca' {
         templates?: TaskTemplateInfo[]
         monorepo: boolean
         supported: boolean
+        error?: string
       }
     }
     'mise.tasks.info': {

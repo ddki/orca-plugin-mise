@@ -43,6 +43,7 @@ import {
   request,
   selectedWorkspaceId,
   setNotice,
+  trustWorkspaceConfigs,
   type TabId,
 } from './ui/state'
 
@@ -94,11 +95,7 @@ async function approveBinary(approve: boolean): Promise<void> {
 }
 
 async function trustConfigFiles(): Promise<void> {
-  await action(async () => {
-    const result = await request('mise.workspace.trust', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 })
-    setNotice(result.message, result.errors.length ? 'warning' : 'success')
-    await loadDashboardAndCounts()
-  })
+  await action(trustWorkspaceConfigs)
 }
 
 function switchTab(tab: TabId): void {

@@ -7,6 +7,7 @@ export const DEFAULT_SETTINGS: Record<string, JsonValue> = {
   binPath: 'mise',
   skipWorkspaceBinaryApproval: false,
   miseEnv: '',
+  recoverMiseDirectories: true,
   configureExtensionsAutomatically: false,
   configureExtensionsAutomaticallyIgnoreList: 'biomejs.biome\noxc.oxc-vscode',
   configureExtensionsAutomaticallyIncludeList: 'all',

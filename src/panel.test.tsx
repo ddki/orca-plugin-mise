@@ -306,3 +306,47 @@ test('env values reveal on click and source opens the defining file', async () =
   assert.deepEqual(view.errors, [])
   await view.unmount()
 })
+
+test('tasks tab explains untrusted configs and rescans after trusting', async () => {
+  const untrustedDashboard: DashboardData = {
+    ...dashboardData,
+    problems: { ...dashboardData.problems, untrustedConfigs: ['/repo/mise.toml'] },
+  }
+  let trusted = false
+  let taskCalls = 0
+  const host = mockHost({
+    requests: {
+      ...mockRequests(),
+      'mise.dashboard': untrustedDashboard,
+      'mise.tasks.list': () => {
+        taskCalls += 1
+        return {
+          tasks: trusted ? [taskSummary] : [],
+          monorepo: false,
+          supported: trusted,
+          templates: [],
+          validation: { tasks_validated: trusted ? 1 : 0, errors: 0, warnings: 0, issues: [] },
+          ...(trusted ? {} : { error: 'Config files in /repo/mise.toml are not trusted.' }),
+        }
+      },
+      'mise.workspace.trust': () => {
+        trusted = true
+        return { trusted: ['/repo/mise.toml'], errors: [], message: 'Trusted 1 config file' }
+      },
+    },
+  })
+  const view = await mount(panel, { host, persisted: { plugin: { activeTab: 'tasks' } } })
+  await view.settled()
+  let tree = JSON.stringify(view.tree())
+  assert.ok(tree.includes('Tasks are hidden because mise config files are not trusted'))
+  assert.ok(!tree.includes('No mise tasks found'))
+  const callsBefore = taskCalls
+  await view.press({ text: 'Trust and scan tasks' })
+  await view.settled()
+  tree = JSON.stringify(view.tree())
+  assert.ok(host.callsOf('plugin.request').some((call) => JSON.stringify(call).includes('mise.workspace.trust')))
+  assert.ok(taskCalls > callsBefore)
+  assert.ok(tree.includes('build'))
+  assert.deepEqual(view.errors, [])
+  await view.unmount()
+})

@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "mise",
   "name": "mise (Unofficial)",
-  "version": "1.1.1",
+  "version": "1.1.2",
   "description": "Unofficial community plugin for mise (mise-en-place) and pitchfork support in Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers. Not affiliated with or endorsed by the mise project.",
   "author": {
     "name": "ddki",
@@ -228,6 +228,13 @@
         "description": "MISE_ENV value passed to mise commands (https://mise.jdx.dev/configuration/environments.html).",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "recoverMiseDirectories",
+        "title": "Use mise directories from the OS environment",
+        "description": "Recover only XDG_* and path-selecting MISE_* directory variables (data/config/cache/state/shims/installs, config file paths and MISE_ENV) from the user/machine environment so mise uses the same installs, config and trust store as your shell. Credential variables such as MISE_GITHUB_TOKEN are never read. Disable to stay strictly within Orca's filtered worker environment.",
+        "type": "boolean",
+        "default": true
       },
       {
         "key": "autoDetectMiseBinPath",

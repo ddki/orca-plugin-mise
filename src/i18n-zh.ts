@@ -716,4 +716,8 @@ export const ZH: Record<string, string> = {
   "Back to tools": "返回工具列表",
   "File is outside the workspace: {path}": "文件在工作区之外：{path}",
   "Workspace root": "工作区根目录",
+  "Tasks are hidden because mise config files are not trusted": "任务被隐藏：mise 配置文件尚未信任",
+  "mise skips untrusted config files, so tasks defined in them are not scanned. Trust the workspace config files to load them.": "mise 会跳过未信任的配置文件，因此其中的任务不会被扫描。请信任工作区配置文件以加载任务。",
+  "Could not read mise tasks": "无法读取 mise 任务",
+  "Trust and scan tasks": "信任并扫描任务",
 }

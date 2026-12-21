@@ -28,6 +28,7 @@ import { tr } from './i18n'
 import {
   action,
   currentWorkspaceId,
+  dashboard,
   loadDashboardAndCounts,
   loadTasks,
   request,
@@ -57,10 +58,12 @@ import {
   taskTemplatesOpen,
   taskValidation,
   tasks,
+  tasksError,
   tasksGroupByProject,
   tasksIncludeHidden,
   tasksLoading,
   tasksSearch,
+  trustWorkspaceConfigs,
 } from './state'
 
 const taskRunning = atom(false)
@@ -840,6 +843,8 @@ export default function TasksTab() {
   const validation = read(taskValidation)
   const issueCount = (validation?.errors ?? 0) + (validation?.warnings ?? 0)
   const selectedTask = read(taskSelected)
+  const untrusted = read(dashboard)?.problems.untrustedConfigs ?? []
+  const error = read(tasksError)
   if (selectedTask) return <TaskDetail />
   return (
     <Stack gap="md">
@@ -881,6 +886,50 @@ export default function TasksTab() {
       </Row>
       <CreateTaskForm />
       {read(tasksLoading) ? <LoadingLine label="Reading mise tasks…" /> : null}
+      {untrusted.length && !all.length ? (
+        <Callout tone="warning" title="Tasks are hidden because mise config files are not trusted">
+          <Stack gap="xs">
+            <Text size="sm">
+              mise skips untrusted config files, so tasks defined in them are not scanned. Trust the workspace config files to load them.
+            </Text>
+            {untrusted.slice(0, 6).map((file) => (
+              <Text key={file} muted size="xs">
+                {file}
+              </Text>
+            ))}
+            <Row gap="xs">
+              <Button size="xs" icon="check" onPress={() => void action(trustWorkspaceConfigs)} disabled={read(tasksLoading)}>
+                Trust and scan tasks
+              </Button>
+              <Button
+                size="xs"
+                variant="ghost"
+                icon="refresh"
+                onPress={() => void action(async () => { await loadTasks(); await loadDashboardAndCounts() })}
+                disabled={read(tasksLoading)}
+              >
+                Refresh
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : error ? (
+        <Callout tone="warning" title="Could not read mise tasks">
+          <Stack gap="xs">
+            <Text size="sm">{error}</Text>
+            <Row>
+              <Button
+                size="xs"
+                icon="refresh"
+                onPress={() => void action(async () => { await loadTasks(); await loadDashboardAndCounts() })}
+                disabled={read(tasksLoading)}
+              >
+                Retry
+              </Button>
+            </Row>
+          </Stack>
+        </Callout>
+      ) : null}
       {issueCount ? (
         <Collapsible
           title={tr(
@@ -951,7 +1000,7 @@ export default function TasksTab() {
             </Collapsible>
           ))}
         </Stack>
-      ) : !read(tasksLoading) ? (
+      ) : !read(tasksLoading) && !error && !(untrusted.length && !all.length) ? (
         <EmptyHint
           title={all.length ? 'No tasks match the search' : 'No mise tasks found'}
           description="Create a task with New task, or add [tasks.<name>] to mise.toml or a file in mise-tasks/."

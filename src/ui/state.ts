@@ -85,6 +85,7 @@ export const lockfileBump = atom(false)
 
 export const tasks = atom<TaskSummary[]>([])
 export const tasksLoading = atom(false)
+export const tasksError = atom<string | null>(null)
 export const tasksIncludeHidden = atom('tasksIncludeHidden', true, { persist: 'plugin' })
 export const tasksGroupByProject = atom('tasksGroupByProject', false, { persist: 'plugin' })
 export const tasksSearch = atom('')
@@ -231,6 +232,13 @@ export async function action(fn: () => Promise<void>): Promise<void> {
   }
 }
 
+/** Explicitly trust the workspace's mise config files, then refresh the active tab. */
+export async function trustWorkspaceConfigs(): Promise<void> {
+  const result = await request('mise.workspace.trust', { workspaceId: currentWorkspaceId() }, { timeoutMs: 120_000 })
+  setNotice(result.message, result.errors.length ? 'warning' : 'success')
+  await loadDashboardAndActiveTab()
+}
+
 export async function openExternal(url: string): Promise<void> {
   try {
     await shell.openExternal(url)
@@ -322,6 +330,7 @@ export async function loadLockfile(bump = false): Promise<void> {
 
 export async function loadTasks(): Promise<void> {
   set(tasksLoading, true)
+  set(tasksError, null)
   try {
     const result = await request(
       'mise.tasks.list',
@@ -334,11 +343,12 @@ export async function loadTasks(): Promise<void> {
       { timeoutMs: 120_000 }
     )
     set(tasks, result.tasks)
+    set(tasksError, result.error ?? null)
     set(taskValidation, result.validation ?? null)
     set(taskTemplates, result.templates ?? [])
     if (read(taskSelected) && !result.tasks.some((task) => task.name === read(taskSelected))) set(taskSelected, null)
-  } catch {
-    // notice set
+  } catch (error) {
+    set(tasksError, errorText(error))
   } finally {
     set(tasksLoading, false)
   }

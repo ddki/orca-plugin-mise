@@ -559,19 +559,22 @@ export class TasksService {
     templates?: TaskTemplateInfo[]
     monorepo: boolean
     supported: boolean
+    error?: string
   }> {
     const { workspace, root } = await this.context(workspaceId)
     const binary = this.runtime.binaryInfo(workspace)
     if (!binary.found) return { tasks: [], monorepo: false, supported: false }
     const includeDetails = options.includeDetails !== false
     const needsDocs = includeDetails || options.includeTemplates === true
+    let listError: string | undefined
     const [rawResult, docs, cacheInfo, validation] = await Promise.all([
       (async (): Promise<MiseTask[] | null> => {
         try {
           const args = await this.buildTasksArgs(workspace, options.includeHidden ?? true)
           return await this.runtime.execMiseJson<MiseTask[]>(workspace, args)
         } catch (error) {
-          this.runtime.log('warn', `tasks ls failed: ${String(error)}`)
+          listError = cleanErrorOutput(error instanceof Error ? error.message : String(error))
+          this.runtime.log('warn', `tasks ls failed: ${listError}`)
           return null
         }
       })(),
@@ -579,7 +582,7 @@ export class TasksService {
       includeDetails ? this.cacheEntries(workspace).catch(() => [] as TaskCacheInfo[]) : Promise.resolve([] as TaskCacheInfo[]),
       options.includeValidation ? this.validate(workspaceId).catch(() => undefined) : Promise.resolve(undefined),
     ])
-    if (rawResult === null) return { tasks: [], monorepo: false, supported: false }
+    if (rawResult === null) return { tasks: [], monorepo: false, supported: false, ...(listError ? { error: listError } : {}) }
     const rawTasks = rawResult
     const cacheByTask = new Map(cacheInfo.map((info) => [info.task, info]))
     const templates = collectTemplates(docs)
