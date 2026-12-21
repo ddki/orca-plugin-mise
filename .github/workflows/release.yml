@@ -14,6 +14,10 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -21,15 +25,22 @@ jobs:
       RELEASE_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
     steps:
       - name: Check out repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           ref: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref }}
           fetch-depth: 0
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
 
       - name: Verify tag matches plugin versions
         run: |
@@ -51,6 +62,11 @@ jobs:
           }
           if (pkg.version !== version) {
             console.error(`package.json version ${pkg.version} does not match tag ${tag}`)
+            process.exit(1)
+          }
+          const lock = JSON.parse(fs.readFileSync('package-lock.json', 'utf8'))
+          if (lock.version !== version || lock.packages?.['']?.version !== version) {
+            console.error(`package-lock.json version does not match tag ${tag}`)
             process.exit(1)
           }
           console.log(`Version ${version} matches ${tag}`)

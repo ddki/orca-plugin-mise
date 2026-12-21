@@ -212,11 +212,12 @@ Source layout:
    git push origin v1.1.2
    ```
 
-The [Release workflow](./.github/workflows/release.yml) runs on `v*` tags, verifies that
-the tag matches the manifest and package versions, and creates or updates the GitHub
-Release with the matching `CHANGELOG.md` notes. The Orca plugin directory indexer then
-picks up the new release for review. You can also run the workflow manually from
-**Actions → Release → Run workflow** with an existing tag.
+The [Release workflow](./.github/workflows/release.yml) runs on `v*` tags (and can be
+run manually from **Actions → Release → Run workflow** with an existing tag). It
+installs dependencies, type-checks the plugin, verifies that the tag matches the
+manifest/package/lockfile versions, and creates or updates the GitHub Release with the
+matching `CHANGELOG.md` notes. The Orca plugin directory indexer then picks up the new
+release for review.
 
 ### Adding a language
 
