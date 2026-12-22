@@ -803,4 +803,11 @@ export const ZH: Record<string, string> = {
   "{count} update available": "{count} 个可用更新",
   "{count} updates available": "{count} 个可用更新",
   "No newer allowed versions found": "未找到允许的新版本",
+  "Updates": "更新",
+  "Tool updates": "工具更新",
+  "Check tool updates": "检查工具更新",
+  "mise is up to date": "mise 已是最新版本",
+  "Latest version: {version}": "最新版本：{version}",
+  "No mise version information": "没有 mise 版本信息",
+  "Use Check tool updates to look for newer versions.": "点击“检查工具更新”查找新版本。",
 }

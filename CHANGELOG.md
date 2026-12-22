@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.6.0
+
+- Restored icon **and** text labels on action buttons in Tools, Tasks and Env where
+  text had been removed: New task, dependency graph, affected tasks, templates, task
+  card Parameters/Details/Run, tool toolbar/card actions, and env toolbar actions.
+- Added a unified **Check updates** button directly after the mise version badge in the
+  panel header:
+  - The update panel is hidden until the button is clicked (clicking also refreshes
+    dashboard version data) and can be closed again.
+  - The panel shows mise version status and update actions (package-manager update /
+    how to update, changelog, ignore) plus a **Tool updates** section with
+    Check tool updates / Check bumps and an actionable list of outdated tools
+    (Upgrade / Bump / release notes).
+  - Removed the always-visible mise update banner and the Tools-tab
+    Check updates / Check bumps toolbar buttons; checking updates from the header
+    panel still updates tool cards' **Update available** badge and update icon.
+  - Added zh-CN translations and updated tests for the collapsed-by-default update
+    panel and restored text buttons.
+
 ## 1.5.0
 
 - UI refinements from the three annotated screenshots:

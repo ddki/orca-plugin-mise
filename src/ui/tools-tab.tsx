@@ -42,8 +42,6 @@ import {
   lockfileLoading,
   lockfileReport,
   openExternal,
-  outdatedLoaded,
-  outdatedLoading,
   outdatedTools,
   registryEntries,
   registryLoading,
@@ -129,14 +127,9 @@ function JobProgress({ job, showLog = true, logAnchor = null }: { job: ToolJobVi
         {jobProgressLabel(job.action)}
       </Text>
       {showLog ? (
-        <IconButton
-          icon="file-text"
-          label={tr('View log')}
-          tooltip={tr('View log')}
-          variant="ghost"
-          size="xs"
-          onPress={() => openToolLog(job.id, logAnchor)}
-        />
+        <Button size="xs" variant="ghost" icon="file-text" onPress={() => openToolLog(job.id, logAnchor)}>
+          View log
+        </Button>
       ) : null}
     </Row>
   )
@@ -352,69 +345,41 @@ function ToolCard({ tool }: { tool: ToolView }) {
           ) : (
             <>
               {latestJob ? (
-                <IconButton
-                  icon="file-text"
-                  label={tr('View log')}
-                  tooltip={tr('View log')}
-                  variant="ghost"
-                  size="xs"
-                  onPress={() => openToolLog(latestJob.id, `tool:${tool.name}`)}
-                />
+                <Button size="xs" variant="ghost" icon="file-text" onPress={() => openToolLog(latestJob.id, `tool:${tool.name}`)}>
+                  View log
+                </Button>
               ) : null}
               {tool.installed && canUpdate ? (
-                <IconButton
-                  icon="upload"
-                  label={tr('Update')}
-                  tooltip={updateVersion ? tr('Update to {version}', { version: updateVersion }) : tr('Update')}
-                  variant="outline"
+                <Button
                   size="xs"
+                  variant="outline"
+                  icon="upload"
+                  tooltip={updateVersion ? tr('Update to {version}', { version: updateVersion }) : tr('Update')}
                   onPress={() => void runToolAction('upgrade', tool, { bump: !outdated?.latest })}
-                />
+                >
+                  Update
+                </Button>
               ) : null}
               {!tool.installed ? (
-                <IconButton
-                  icon="download"
-                  label={tr('Install')}
-                  tooltip={tr('Install')}
-                  variant="outline"
+                <Button
                   size="xs"
+                  variant="outline"
+                  icon="download"
                   onPress={() => void runToolAction('install', tool, { version: tool.requested_version || tool.version })}
-                />
+                >
+                  Install
+                </Button>
               ) : null}
             </>
           )}
-          <IconButton
-            icon="info"
-            label={tr('Details')}
-            tooltip={tr('Details')}
-            variant="outline"
-            size="xs"
-            onPress={() => void selectTool(rowKey(tool))}
-          />
+          <Button size="xs" variant="outline" icon="info" onPress={() => void selectTool(rowKey(tool))}>
+            Details
+          </Button>
         </Row>
       </Row>
       {anchoredJob ? <ToolLogContent job={anchoredJob} /> : null}
     </ItemCard>
   )
-}
-
-async function checkOutdated(bump: boolean): Promise<void> {
-  set(outdatedLoading, true)
-  try {
-    const result = await request('mise.tools.outdated', { workspaceId: currentWorkspaceId(), bump }, { timeoutMs: 120_000 })
-    set(outdatedTools, result.tools)
-    set(outdatedLoaded, true)
-    setNotice(
-      result.tools.length
-        ? plural('{count} update available', '{count} updates available', result.tools.length)
-        : tr(bump ? 'No newer allowed versions found' : 'All tools are up to date'),
-      result.tools.length ? 'warning' : 'success'
-    )
-  } catch {
-    // notice set
-  } finally {
-    set(outdatedLoading, false)
-  }
 }
 
 function SetupForm() {
@@ -769,22 +734,15 @@ export default function ToolsTab() {
         refreshing={read(toolsLoading)}
         refreshLabel="Refresh tools"
       >
-        <IconButton
-          icon="add"
-          label={tr('Add tool')}
-          tooltip={tr('Add tool')}
-          onPress={() => set(toolFormOpen, !read(toolFormOpen))}
-        />
+        <Button icon="add" onPress={() => set(toolFormOpen, !read(toolFormOpen))}>
+          Add tool
+        </Button>
         {installAllJob ? (
           <JobProgress job={installAllJob} />
         ) : (
-          <IconButton
-            icon="download"
-            label={tr('Install all')}
-            tooltip={tr('Install all')}
-            variant="outline"
-            onPress={() => void runToolAction('installAll')}
-          />
+          <Button variant="outline" icon="download" onPress={() => void runToolAction('installAll')}>
+            Install all
+          </Button>
         )}
         {pruneJob ? (
           <JobProgress job={pruneJob} />
@@ -796,26 +754,9 @@ export default function ToolsTab() {
             icon="delete"
             tone="danger"
             variant="ghost"
-            iconOnly
             onConfirm={() => runToolAction('prune', undefined, { dryRun: false })}
           />
         )}
-        <IconButton
-          icon="refresh"
-          label={tr('Check updates')}
-          tooltip={tr('Check updates')}
-          variant="outline"
-          disabled={read(outdatedLoading)}
-          onPress={() => void checkOutdated(false)}
-        />
-        <IconButton
-          icon="rocket"
-          label={tr('Check bumps')}
-          tooltip={tr('Check bumps')}
-          variant="outline"
-          disabled={read(outdatedLoading)}
-          onPress={() => void checkOutdated(true)}
-        />
       </SearchRow>
       <ToolLogPanel />
       <Row justify="between" align="center" gap="sm" wrap>

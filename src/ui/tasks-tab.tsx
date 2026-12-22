@@ -1039,30 +1039,15 @@ function TaskCard({ task }: { task: TaskSummary }) {
           ) : null}
         </Stack>
         <Row gap="xs" align="center">
-          <IconButton
-            icon="wrench"
-            label={tr('Parameters')}
-            tooltip={tr('Parameters')}
-            variant="ghost"
-            size="xs"
-            onPress={() => toggleTaskParams(task.name)}
-          />
-          <IconButton
-            icon="info"
-            label={tr('Details')}
-            tooltip={tr('Details')}
-            variant="outline"
-            size="xs"
-            onPress={() => toggleTaskDetail(task.name)}
-          />
-          <IconButton
-            icon="play"
-            label={tr('Run')}
-            tooltip={tr('Run')}
-            size="xs"
-            onPress={() => void runTaskByName(task.name)}
-            disabled={read(taskRunning)}
-          />
+          <Button size="xs" variant="ghost" icon="wrench" onPress={() => toggleTaskParams(task.name)}>
+            Parameters
+          </Button>
+          <Button size="xs" variant="outline" icon="info" onPress={() => toggleTaskDetail(task.name)}>
+            Details
+          </Button>
+          <Button size="xs" icon="play" onPress={() => void runTaskByName(task.name)} disabled={read(taskRunning)}>
+            Run
+          </Button>
         </Row>
       </Row>
       {selected ? <TaskDetail inline /> : null}
@@ -1100,35 +1085,18 @@ export default function TasksTab() {
         refreshing={read(tasksLoading)}
         refreshLabel="Refresh tasks"
       >
-        <IconButton
-          icon="add"
-          label={tr('New task')}
-          tooltip={tr('New task')}
-          onPress={() => set(taskFormOpen, !read(taskFormOpen))}
-        />
-        <IconButton
-          icon="branch"
-          label={tr('Dependency graph')}
-          tooltip={tr('Dependency graph')}
-          variant="outline"
-          onPress={() => void loadGraph()}
-          disabled={read(taskGraphLoading)}
-        />
-        <IconButton
-          icon="activity"
-          label={tr('Affected tasks')}
-          tooltip={tr('Affected tasks')}
-          variant="outline"
-          onPress={() => void loadAffected()}
-          disabled={read(taskAffectedLoading)}
-        />
-        <IconButton
-          icon="layers"
-          label={tr('Templates ({count})', { count: read(taskTemplates).length })}
-          tooltip={tr('Templates ({count})', { count: read(taskTemplates).length })}
-          variant="ghost"
-          onPress={() => set(taskTemplatesOpen, !read(taskTemplatesOpen))}
-        />
+        <Button icon="add" onPress={() => set(taskFormOpen, !read(taskFormOpen))}>
+          New task
+        </Button>
+        <Button variant="outline" icon="branch" onPress={() => void loadGraph()} disabled={read(taskGraphLoading)}>
+          Dependency graph
+        </Button>
+        <Button variant="outline" icon="activity" onPress={() => void loadAffected()} disabled={read(taskAffectedLoading)}>
+          Affected tasks
+        </Button>
+        <Button variant="ghost" icon="layers" onPress={() => set(taskTemplatesOpen, !read(taskTemplatesOpen))}>
+          {tr('Templates ({count})', { count: read(taskTemplates).length })}
+        </Button>
       </SearchRow>
       <Row gap="md" align="center" wrap>
         <Switch

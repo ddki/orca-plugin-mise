@@ -161,6 +161,9 @@ running/failed daemon counts.
 
 - The panel opens with a compact workspace card and clickable overview metrics
   (tools, tasks, env vars, daemons, bootstrap) that switch tabs directly.
+- A **Check updates** button sits right after the mise version badge; the update panel
+  stays hidden until clicked. It shows mise version/update actions and a **Tool
+  updates** section (check updates/bumps, outdated tool list with Upgrade/Bump).
 - Tabs share one visual language: search + icon refresh toolbars, primary and secondary
   action rows, card-style lists, inline confirmation for destructive actions, skeleton
   loading states, actionable empty states, and error callouts with Retry.

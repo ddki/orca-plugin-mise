@@ -5,7 +5,6 @@ import {
   Callout,
   CodeView,
   Collapsible,
-  IconButton,
   Input,
   Row,
   Stack,
@@ -223,43 +222,21 @@ export default function EnvTab() {
         refreshing={read(envsLoading)}
         refreshLabel="Refresh env vars"
       >
-        <IconButton
-          icon="add"
-          label={tr('Add variable')}
-          tooltip={tr('Add variable')}
-          variant="outline"
-          onPress={() => set(envFormOpen, !read(envFormOpen))}
-        />
-        <IconButton
-          icon={read(showEnvValues) ? 'close' : 'search'}
-          label={read(showEnvValues) ? tr('Hide values') : tr('Show values')}
-          tooltip={read(showEnvValues) ? tr('Hide values') : tr('Show values')}
-          variant="outline"
-          onPress={() => set(showEnvValues, !read(showEnvValues))}
-        />
-        <IconButton
-          icon="terminal"
-          label={tr('Apply to open terminals')}
-          tooltip={tr('Apply to open terminals')}
-          variant="outline"
-          disabled={read(envActionLoading)}
-          onPress={() => void applyToTerminals()}
-        />
-        <IconButton
-          icon="play"
-          label={tr('Terminal with mise env')}
-          tooltip={tr('Terminal with mise env')}
-          variant="outline"
-          disabled={read(envActionLoading)}
-          onPress={() => void openEnvTerminal()}
-        />
-        <IconButton
-          icon="code"
-          label={tr('Display PATH')}
-          tooltip={tr('Display PATH')}
-          variant="ghost"
-          onPress={() => set(pathOpen, !read(pathOpen))}
-        />
+        <Button icon="add" onPress={() => set(envFormOpen, !read(envFormOpen))}>
+          Add variable
+        </Button>
+        <Button variant="outline" icon={read(showEnvValues) ? 'close' : 'search'} onPress={() => set(showEnvValues, !read(showEnvValues))}>
+          {read(showEnvValues) ? 'Hide values' : 'Show values'}
+        </Button>
+        <Button variant="outline" icon="terminal" onPress={() => void applyToTerminals()} disabled={read(envActionLoading)}>
+          Apply to open terminals
+        </Button>
+        <Button variant="outline" icon="play" onPress={() => void openEnvTerminal()} disabled={read(envActionLoading)}>
+          Terminal with mise env
+        </Button>
+        <Button variant="ghost" icon="code" onPress={() => set(pathOpen, !read(pathOpen))}>
+          Display PATH
+        </Button>
       </SearchRow>
       <Row gap="md" align="center" wrap>
         <Switch

@@ -13,6 +13,7 @@ import {
   Tab,
   Tabs,
   Text,
+  atom,
   read,
   set,
   plugin,
@@ -26,7 +27,8 @@ import ProjectsTab from './ui/projects-tab'
 import SettingsTab from './ui/settings-tab'
 import TasksTab from './ui/tasks-tab'
 import ToolsTab from './ui/tools-tab'
-import { LoadingBlock, NoticeBar, openFile } from './ui/common'
+import { LoadingBlock, LoadingLine, NoticeBar, openFile } from './ui/common'
+import type { MiseToolUpdate } from './core/types'
 import {
   action,
   activeTab,
@@ -37,9 +39,14 @@ import {
   loadDashboardAndActiveTab,
   loadDashboardAndCounts,
   loadDashboardCounts,
+  loadDashboard,
   loadTab,
+  loadOutdated,
   notice,
   openExternal,
+  outdatedLoaded,
+  outdatedLoading,
+  outdatedTools,
   refreshCurrentTab,
   request,
   selectedWorkspaceId,
@@ -49,7 +56,10 @@ import {
   type TabId,
 } from './ui/state'
 
+const updatePanelOpen = atom(false)
+
 export function setup(ctx: PanelContext): void {
+  set(updatePanelOpen, false)
   void initI18n().then((dispose) => {
     if (dispose && !ctx.signal.aborted) ctx.subscriptions.push(dispose)
   })
@@ -99,6 +109,20 @@ async function approveBinary(approve: boolean): Promise<void> {
 
 async function trustConfigFiles(): Promise<void> {
   await action(trustWorkspaceConfigs)
+}
+
+async function upgradeOutdatedTool(update: MiseToolUpdate, bump: boolean): Promise<void> {
+  await action(async () => {
+    const result = await request('mise.tools.jobStart', {
+      workspaceId: currentWorkspaceId(),
+      action: 'upgrade',
+      tool: update.name,
+      version: update.version,
+      bump,
+    })
+    upsertToolJob(result.job)
+    setNotice(tr('Started: {command}', { command: result.job.command }), 'neutral')
+  })
 }
 
 function switchTab(tab: TabId): void {
@@ -153,35 +177,27 @@ export default function Panel() {
   const showSummary = Boolean(data && data.enabled && data.mise.found && data.workspace && !data.mise.needsApproval)
   return (
     <Stack gap="md">
-      {showUpdate && version?.latest ? (
-        <Callout tone="warning" title={tr('New mise version available: {version}', { version: version.latest })}>
-          <Row justify="between" align="center" gap="sm" wrap>
-            <Text size="sm">{tr('Current version: {version}', { version: version.current ?? 'unknown' })}</Text>
-            <Row gap="xs" wrap>
-              {canUpdate ? (
-                <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
-                  {tr(updateInfo?.label ?? 'Update mise')}
-                </Button>
-              ) : (
-                <Button size="xs" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')}>
-                  {tr('How to update mise')}
-                </Button>
-              )}
-              <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
-                Changelog
-              </Button>
-              <Button size="xs" variant="ghost" onPress={() => void ignoreVersion(version.latest as string)}>
-                Ignore
-              </Button>
-            </Row>
-          </Row>
-        </Callout>
-      ) : null}
       <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
         <Row justify="between" align="center" gap="sm" wrap>
           <Row gap="xs" align="center" wrap>
             <Heading level={2}>mise (Unofficial)</Heading>
-            {version?.current ? <Badge tone="neutral">v{version.current}</Badge> : null}
+            {version?.current ? <Badge tone={showUpdate ? 'warning' : 'neutral'}>v{version.current}</Badge> : null}
+            {data?.mise.found ? (
+              <Button
+                size="xs"
+                variant="outline"
+                tone={showUpdate ? 'warning' : undefined}
+                icon="refresh"
+                tooltip={tr('Check updates')}
+                onPress={() => {
+                  const next = !read(updatePanelOpen)
+                  set(updatePanelOpen, next)
+                  if (next) void loadDashboard()
+                }}
+              >
+                {tr('Check updates')}
+              </Button>
+            ) : null}
             {data?.mise.workspaceBinary ? <Badge tone={data.mise.approved ? 'success' : 'warning'}>{data.mise.approved ? 'workspace binary approved' : 'workspace binary'}</Badge> : null}
           </Row>
           <Row gap="xs" align="center">
@@ -267,6 +283,128 @@ export default function Panel() {
           </Box>
         ) : null}
       </Box>
+      {read(updatePanelOpen) ? (
+        <Box direction="column" gap="sm" padding="sm" border radius="md" background="card">
+          <Row justify="between" align="center" gap="sm" wrap>
+            <Text weight="semibold" size="sm">
+              {tr('Updates')}
+            </Text>
+            <Button size="xs" variant="ghost" icon="close" tooltip={tr('Close')} onPress={() => set(updatePanelOpen, false)}>
+              {tr('Close')}
+            </Button>
+          </Row>
+          {version ? (
+            showUpdate && version.latest ? (
+              <Callout tone="warning" title={tr('New mise version available: {version}', { version: version.latest })}>
+                <Row justify="between" align="center" gap="sm" wrap>
+                  <Stack gap="none">
+                    <Text size="sm">{tr('Current version: {version}', { version: version.current ?? 'unknown' })}</Text>
+                    <Text muted size="xs">
+                      {tr('Latest version: {version}', { version: version.latest })}
+                    </Text>
+                  </Stack>
+                  <Row gap="xs" wrap>
+                    {canUpdate ? (
+                      <Button size="xs" icon="download" onPress={() => void selfUpdate()}>
+                        {tr(updateInfo?.label ?? 'Update mise')}
+                      </Button>
+                    ) : (
+                      <Button size="xs" icon="download" onPress={() => void openExternal(updateInfo?.helpUrl ?? 'https://mise.jdx.dev/cli/self-update.html')}>
+                        {tr('How to update mise')}
+                      </Button>
+                    )}
+                    <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
+                      Changelog
+                    </Button>
+                    <Button size="xs" variant="ghost" onPress={() => void ignoreVersion(version.latest as string)}>
+                      Ignore
+                    </Button>
+                  </Row>
+                </Row>
+              </Callout>
+            ) : (
+              <Callout tone="success" title={tr('mise is up to date')}>
+                <Row justify="between" align="center" gap="sm" wrap>
+                  <Stack gap="none">
+                    <Text size="sm">{tr('Current version: {version}', { version: version.current ?? 'unknown' })}</Text>
+                    <Text muted size="xs">
+                      {tr('Latest version: {version}', { version: version.latest ?? 'unknown' })}
+                    </Text>
+                  </Stack>
+                  <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal('https://github.com/jdx/mise/blob/HEAD/CHANGELOG.md')}>
+                    Changelog
+                  </Button>
+                </Row>
+              </Callout>
+            )
+          ) : (
+            <Text muted size="sm">
+              {tr('No mise version information')}
+            </Text>
+          )}
+          <Stack gap="sm">
+            <Row justify="between" align="center" gap="sm" wrap>
+              <Text weight="medium" size="sm">
+                {tr('Tool updates')}
+              </Text>
+              <Row gap="xs" wrap>
+                <Button size="xs" variant="outline" icon="refresh" disabled={read(outdatedLoading)} onPress={() => void loadOutdated(false)}>
+                  {tr('Check tool updates')}
+                </Button>
+                <Button size="xs" variant="outline" icon="rocket" disabled={read(outdatedLoading)} onPress={() => void loadOutdated(true)}>
+                  {tr('Check bumps')}
+                </Button>
+              </Row>
+            </Row>
+            {read(outdatedLoading) ? <LoadingLine label={tr('Checking outdated tools…')} /> : null}
+            {read(outdatedTools).length ? (
+              <Stack gap="xs">
+                {read(outdatedTools).map((tool) => (
+                  <Box key={`${tool.name}@${tool.version}`} direction="column" gap="xs" padding="sm" border radius="md" background="muted">
+                    <Row justify="between" align="center" gap="sm" wrap>
+                      <Stack gap="none">
+                        <Row gap="xs" align="center" wrap>
+                          <Text size="sm" weight="semibold">
+                            {tool.name}
+                          </Text>
+                          <Badge tone="warning">
+                            {tool.version} → {tool.latest ?? tool.bump ?? 'newer'}
+                          </Badge>
+                        </Row>
+                        <Text muted size="xs">
+                          {tr('Requested {version}', { version: tool.requested_version })}
+                          {tool.bump ? ` · ${tr('bump {version}', { version: tool.bump })}` : ''}
+                        </Text>
+                      </Stack>
+                      <Row gap="xs" align="center" wrap>
+                        {tool.release_url ? (
+                          <Button size="xs" variant="ghost" icon="open-external" onPress={() => void openExternal(tool.release_url as string)}>
+                            Release notes
+                          </Button>
+                        ) : null}
+                        <Button size="xs" variant="outline" icon="upload" onPress={() => void upgradeOutdatedTool(tool, false)}>
+                          Upgrade
+                        </Button>
+                        <Button size="xs" icon="rocket" onPress={() => void upgradeOutdatedTool(tool, true)}>
+                          Bump
+                        </Button>
+                      </Row>
+                    </Row>
+                  </Box>
+                ))}
+              </Stack>
+            ) : read(outdatedLoaded) ? (
+              <Text muted size="sm">
+                {tr('All tools are up to date')}
+              </Text>
+            ) : !read(outdatedLoading) ? (
+              <Text muted size="xs">
+                {tr('Use Check tool updates to look for newer versions.')}
+              </Text>
+            ) : null}
+          </Stack>
+        </Box>
+      ) : null}
       {loading && !data ? (
         <LoadingBlock label="Loading mise data…" rows={2} />
       ) : null}

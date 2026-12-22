@@ -1,6 +1,6 @@
 import { atom, plugin, read, set, shell } from 'orca'
 import { translateString } from '../i18n'
-import { localeAtom } from './i18n'
+import { localeAtom, plural, tr } from './i18n'
 import type {
   PluginRequestInput,
   PluginRequestOutput,
@@ -366,6 +366,25 @@ export async function loadToolJobs(): Promise<void> {
     }
   } catch {
     // background jobs are best-effort state
+  }
+}
+
+export async function loadOutdated(bump = false): Promise<void> {
+  set(outdatedLoading, true)
+  try {
+    const result = await request('mise.tools.outdated', { workspaceId: currentWorkspaceId(), bump }, { timeoutMs: 120_000 })
+    set(outdatedTools, result.tools)
+    set(outdatedLoaded, true)
+    setNotice(
+      result.tools.length
+        ? plural('{count} update available', '{count} updates available', result.tools.length)
+        : tr(bump ? 'No newer allowed versions found' : 'All tools are up to date'),
+      result.tools.length ? 'warning' : 'success'
+    )
+  } catch {
+    // notice set
+  } finally {
+    set(outdatedLoading, false)
   }
 }
 
