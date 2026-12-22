@@ -38,6 +38,8 @@ import {
   showEnvValues,
 } from './state'
 
+const MASKED_VALUE = '••••••••'
+
 const pathOpen = atom(false)
 const envActionLoading = atom(false)
 const envRevealed = atom<Record<string, boolean>>({})
@@ -96,11 +98,11 @@ function EnvRow({ env }: { env: EnvView }) {
           {value ? (
             <Button
               size="xs"
-              variant="ghost"
+              variant="outline"
               tooltip={revealed ? tr('Click to hide value') : tr('Click to show value')}
               onPress={() => toggleReveal(env)}
             >
-              {revealed ? compactValue(value) : '·'}
+              {revealed ? compactValue(value) : MASKED_VALUE}
             </Button>
           ) : (
             <Text muted size="sm">

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.6.2
+
+- Env masked values are now longer and clearly visible: non-revealed values show
+  eight bullets (`••••••••`) in an outlined pill instead of a single faint middle
+  dot, while clicking still reveals or hides the real value.
+
 ## 1.6.1
 
 - Fix the Prune / Clear cache confirmation buttons rendering shorter than adjacent
