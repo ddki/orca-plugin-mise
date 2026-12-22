@@ -212,6 +212,7 @@ function DaemonCard({ daemon }: { daemon: DaemonView }) {
               confirmLabel="Confirm reset (stops and deletes data)"
               icon="delete"
               tone="danger"
+              size="xs"
               disabled={busy !== null}
               onConfirm={() => runDaemonAction('resetData', daemon)}
             />

@@ -75,6 +75,8 @@ import {
   upsertToolJob,
 } from './state'
 
+const lockfileOpen = atom(false)
+
 function openToolLog(jobId: string, anchor: string | null = null): void {
   set(toolLogId, jobId)
   set(toolLogAnchor, anchor)
@@ -503,7 +505,15 @@ function LockfileSection() {
   const lockJob = latestJobForActions(['lock', 'lockBump', 'lockUpgrade'])
   const running = lockJob?.status === 'running'
   return (
-    <Collapsible title="Lockfile" description="mise.lock status and lock commands (requires mise 2026.9.16+)" defaultOpen={false}>
+    <Collapsible
+      title="Lockfile"
+      description="mise.lock status and lock commands (requires mise 2026.9.16+)"
+      open={read(lockfileOpen)}
+      onChange={(open) => {
+        set(lockfileOpen, open)
+        if (open && !read(lockfileReport) && !read(lockfileLoading)) void loadLockfile(false)
+      }}
+    >
       <Stack gap="sm">
         <Row gap="xs" wrap align="center">
           <Button size="sm" variant="outline" icon="refresh" onPress={() => void loadLockfile(false)} disabled={read(lockfileLoading)}>

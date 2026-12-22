@@ -211,6 +211,7 @@ export default function ProjectsTab() {
                 confirmLabel="Confirm remove"
                 icon="delete"
                 tone="danger"
+                size="xs"
                 disabled={read(scanLoading)}
                 onConfirm={() => removeScanDir(dir)}
               />

@@ -497,7 +497,6 @@ export async function loadTab(tab: TabId): Promise<void> {
     case 'tools':
       await loadTools()
       void loadToolJobs()
-      if (!read(lockfileReport)) void loadLockfile(false)
       break
     case 'tasks':
       await loadTasks()

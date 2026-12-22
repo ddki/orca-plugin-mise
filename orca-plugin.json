@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "mise",
   "name": "mise (Unofficial)",
-  "version": "1.6.0",
+  "version": "1.6.1",
   "description": "Unofficial community plugin for mise (mise-en-place) and pitchfork support in Orca: tools, tasks, environment variables, daemons, bootstrap, projects, settings, daemon supervision and MCP servers. Not affiliated with or endorsed by the mise project.",
   "author": {
     "name": "ddki",

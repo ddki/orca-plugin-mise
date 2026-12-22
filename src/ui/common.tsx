@@ -158,7 +158,7 @@ export function ConfirmButton({
   icon,
   tone = 'danger',
   variant = 'ghost',
-  size = 'xs',
+  size,
   iconOnly = false,
   disabled = false,
   onConfirm,

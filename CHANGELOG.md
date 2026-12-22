@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.6.1
+
+- Fix the Prune / Clear cache confirmation buttons rendering shorter than adjacent
+  buttons: `ConfirmButton` now inherits the default button size unless an explicit
+  size is requested (daemon reset and scan-folder removal keep their compact `xs`
+  size). This matches the toolbar height in Tools and the cache action row in Tasks.
+- Load mise lockfile status lazily only when the Lockfile section is expanded instead
+  of automatically on every Tools tab load, avoiding the `mise.tools.lockfile timed out`
+  error banner from slow lockfile probes.
+
 ## 1.6.0
 
 - Restored icon **and** text labels on action buttons in Tools, Tasks and Env where

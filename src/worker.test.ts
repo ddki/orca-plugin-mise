@@ -4,6 +4,17 @@ import path from 'node:path'
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
 import * as main from './worker'
 
+async function removeDirWithRetry(dir: string): Promise<void> {
+  for (let attempt = 0; attempt < 20; attempt++) {
+    try {
+      await rm(dir, { recursive: true, force: true })
+      return
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 100))
+    }
+  }
+}
+
 async function makeWorkspace(): Promise<{ dir: string; host: ReturnType<typeof mockHost> }> {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'orca-mise-worker-'))
   await writeFile(path.join(dir, 'mise.toml'), '[env]\nFOO = "bar"\n\n[tasks.greet]\ndescription = "Greet"\nrun = "echo hello"\n', 'utf8')
@@ -109,7 +120,7 @@ test('worker reads real mise data, creates tasks and env variables, and opens te
     assert.ok(host.callsOf('editor.open').some((call) => JSON.stringify(call).includes('mise.toml')))
   } finally {
     await worker.deactivate()
-    await rm(dir, { recursive: true, force: true })
+    await removeDirWithRetry(dir)
   }
 })
 
